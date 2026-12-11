@@ -24,7 +24,7 @@ case "$ACT" in
  setwebpass)
    U=$(urldec "$(field user)"); W=$(urldec "$(field pass)"); [ -z "$U" ] && U=admin
    if [ -n "$W" ]; then printf '/:%s:%s\n' "$U" "$W" > "$CFG/httpd.conf"; : > "$CFG/webui_changed"; sync
-     MSG="Web login updated (user '$U'). Reloading web server; log in again."; (sleep 2; killall httpd; "$BB" httpd -p 8080 -h "$HK/www" -c "$CFG/httpd.conf") &
+     MSG="Web login updated (user '$U'). Reloading; log in again."; (sleep 2; killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www" -c "$CFG/httpd.conf") &
    else MSG="No web password given."; fi ;;
  setsshpass)
    W=$(urldec "$(field pass)")
@@ -42,11 +42,29 @@ case "$ACT" in
      sed -i "/^$k /d; /^$k=/d" "$HW"; echo "$k = $v" >> "$HW"
    done
    sync; MSG="Camera features updated. Rebooting to apply..."; (sleep 2; reboot) & ;;
+ reboot)
+   MSG="Rebooting now..."; (sleep 2; sync; reboot) & ;;
+ ptz)
+   D=$(printf '%s' "$QUERY_STRING" | sed -n 's/.*dir=\([0-9a-h]\).*/\1/p')
+   if [ -n "$D" ] && [ -x /home/ptz_test ]; then printf '%s\nq\n' "$D" | /home/ptz_test >/dev/null 2>&1; MSG="PTZ move sent."; else MSG="PTZ unavailable."; fi ;;
+ ota)
+   B=$(urldec "$(field payload)")
+   if [ -n "$B" ]; then
+     printf '%s' "$B" | "$BB" base64 -d > /tmp/ota.tgz 2>/dev/null
+     if "$BB" tar tzf /tmp/ota.tgz >/dev/null 2>&1; then
+       cp -rp /home/hack /home/hack.bak 2>/dev/null
+       "$BB" tar xzf /tmp/ota.tgz -C / 2>/dev/null && sync
+       MSG="Update applied. Rebooting to load it..."; (sleep 2; reboot) &
+     else MSG="Upload was not a valid .tar.gz (base64)."; fi
+   else MSG="No update data pasted."; fi ;;
 esac
 IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
 SSID=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*ESSID:"\([^"]*\)".*/\1/p')
 MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p')
+LQ=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Link Quality[=:]\([0-9]*\/[0-9]*\).*/\1/p')
+SL=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Signal level[=:]\([0-9]*\/*[0-9]*\).*/\1/p')
 UP=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+SENSOR=$(sed -n 's/^\[isp_\([a-z0-9]*\)_day\].*/\1/p' /home/image.ini 2>/dev/null | sed -n 1p)
 NTP=$(cat "$CFG/ntp" 2>/dev/null)
 WIFI_CFG=$(getcfg /home/cls.conf ssid)
 HW=/home/hwcfg.ini
@@ -59,30 +77,41 @@ cat <<EOF
 h2{border-bottom:2px solid #0a7;padding-bottom:.2em}h3{margin-top:1.6em}
 .card{background:#f6f8f8;border:1px solid #dde;border-radius:8px;padding:.8em 1em;margin:.6em 0}
 table{width:100%;border-collapse:collapse}td{padding:.2em .4em;border-bottom:1px solid #eee;font-size:.95em}
-input[type=text],input[type=password]{width:100%;padding:.4em;box-sizing:border-box;margin:.2em 0 .6em}
+input[type=text],input[type=password],textarea{width:100%;padding:.4em;box-sizing:border-box;margin:.2em 0 .6em;font-family:monospace}
 input[type=submit]{background:#0a7;color:#fff;border:0;padding:.5em 1em;border-radius:6px}
 .msg{background:#ffeec2;border:1px solid #e6c05a;padding:.6em;border-radius:6px}
 .warn{background:#ffd6d6;border:1px solid #e35;padding:.6em;border-radius:6px;font-weight:bold}
+.bar{background:#ddd;border-radius:4px;height:10px;overflow:hidden}.bar>i{display:block;height:100%;background:#0a7}
 code{background:#eef;padding:.1em .3em;border-radius:4px}.muted{color:#888;font-size:.85em}</style>
 <h2>Camera console</h2>
 EOF
 [ -n "$MSG" ] && echo "<p class=msg>$(h "$MSG")</p>"
 [ "$FIRST" = 1 ] && echo "<p class=warn>Default web login (admin / admin) is still in use. Set a new web password below.</p>"
+QP=$(echo "$LQ" | cut -d/ -f1); QT=$(echo "$LQ" | cut -d/ -f2); PCT=0; [ -n "$QP" ] && [ -n "$QT" ] && [ "$QT" -gt 0 ] 2>/dev/null && PCT=$((QP*100/QT))
 cat <<EOF
 <h3>Device</h3><div class=card><table>
 <tr><td>IP address</td><td><code>$(h "$IP")</code></td></tr>
-<tr><td>WiFi (connected)</td><td><code>$(h "$SSID")</code></td></tr>
+<tr><td>WiFi</td><td><code>$(h "$SSID")</code></td></tr>
+<tr><td>Signal</td><td>${LQ:-?} &nbsp;<span class=bar style="display:inline-block;width:8em;vertical-align:middle"><i style="width:${PCT}%"></i></span> &nbsp;(level ${SL:-?})</td></tr>
 <tr><td>MAC</td><td><code>$(h "$MAC")</code></td></tr>
 <tr><td>Uptime</td><td>${UP}s</td></tr>
-<tr><td>RTSP main</td><td><code>rtsp://admin:@$IP:554/11</code></td></tr>
-<tr><td>RTSP sub</td><td><code>rtsp://admin:@$IP:554/12</code></td></tr>
-<tr><td>ONVIF</td><td><code>http://$IP/onvif/device_service</code> (user <code>admin</code>, no password)</td></tr>
+<tr><td>SoC / sensor</td><td>Goke GK7102S / $(h "${SENSOR:-?}")</td></tr>
+<tr><td>Firmware</td><td>stock 3.4.2.0730 + local console</td></tr>
+<tr><td>RTSP main / sub</td><td><code>rtsp://admin:@$IP:554/11</code> &middot; <code>/12</code></td></tr>
+<tr><td>ONVIF</td><td><code>http://$IP/onvif/device_service</code> (admin, no password)</td></tr>
 <tr><td>SSH / telnet</td><td><code>root@$IP</code></td></tr>
-</table><p class=muted>RTSP/ONVIF use admin with a blank password, baked into the camera app and not changeable here.</p></div>
+</table><p class=muted>RTSP/ONVIF use admin with a blank password (baked into the camera app); restrict access at the firewall.</p></div>
+<h3>PTZ control</h3><div class=card style="text-align:center">
+<style>.ptz a{display:inline-block;width:2.4em;line-height:2.4em;margin:.15em;background:#0a7;color:#fff;border-radius:6px;text-decoration:none;font-size:1.1em}.ptz a.z{width:auto;padding:0 .7em}</style>
+<div class=ptz>
+<a href="?action=ptz&amp;dir=3">&#9650;</a><br>
+<a href="?action=ptz&amp;dir=1">&#9664;</a><a href="?action=ptz&amp;dir=0">&#9632;</a><a href="?action=ptz&amp;dir=2">&#9654;</a><br>
+<a href="?action=ptz&amp;dir=4">&#9660;</a><br>
+<a class=z href="?action=ptz&amp;dir=9">zoom +</a><a class=z href="?action=ptz&amp;dir=a">zoom &minus;</a><a class=z href="?action=ptz&amp;dir=d">preset</a>
+</div><p class=muted>Each tap nudges the camera (centre square = stop).</p></div>
 <h3>WiFi</h3><div class=card><form method=post action="?action=setwifi">
 Network name (SSID)<input type=text name=ssid value="$(h "$WIFI_CFG")">
-Password<input type=password name=psk><input type=submit value="Save &amp; reconnect"></form>
-<p class=muted>Saves and reboots to join. Fallback AP appears only after sustained WiFi loss.</p></div>
+Password<input type=password name=psk><input type=submit value="Save &amp; reconnect"></form></div>
 <h3>Time (NTP)</h3><div class=card><form method=post action="?action=setntp">
 NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
 <input type=submit value="Save"></form></div>
@@ -98,5 +127,11 @@ User<input type=text name=user value="admin">Password<input type=password name=p
 <input type=submit value="Set web login"></form><hr>
 <form method=post action="?action=setsshpass"><b>SSH / telnet (root)</b>
 New password<input type=password name=pass><input type=submit value="Set SSH password"></form></div>
+<h3>Update (OTA)</h3><div class=card>
+<p class=muted>On your computer: <code>cd repo &amp;&amp; tar czf - card/home | base64</code>, then paste the output here. It extracts into <code>/home</code> and reboots. (SD card remains the backup/recovery path.)</p>
+<form method=post action="?action=ota"><textarea name=payload rows=5 placeholder="paste base64 of a .tar.gz"></textarea>
+<input type=submit value="Apply update &amp; reboot"></form></div>
+<h3>Maintenance</h3><div class=card><form method=post action="?action=reboot" onsubmit="return confirm('Reboot the camera?')">
+<input type=submit value="Reboot camera"></form></div>
 <p class=muted>Cloud blocked &middot; local only.</p>
 EOF
