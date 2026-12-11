@@ -1,0 +1,6 @@
+# never commit real secrets / runtime config
+camcfg/
+cls.conf
+*.psk
+wpa_supplicant.conf
+stock-flash-backup/
