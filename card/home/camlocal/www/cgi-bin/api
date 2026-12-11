@@ -1,5 +1,5 @@
 #!/bin/sh
-HK=/home/hack; CFG=/home/camcfg; BB="$HK/busybox"
+HK=/home/camlocal; CFG=/home/camcfg; BB="$HK/busybox"
 echo "Content-type: text/html"; echo ""
 mkdir -p "$CFG" 2>/dev/null
 urldec(){ printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
@@ -52,11 +52,20 @@ case "$ACT" in
    if [ -n "$B" ]; then
      printf '%s' "$B" | "$BB" base64 -d > /tmp/ota.tgz 2>/dev/null
      if "$BB" tar tzf /tmp/ota.tgz >/dev/null 2>&1; then
-       cp -rp /home/hack /home/hack.bak 2>/dev/null
+       cp -rp /home/camlocal /home/camlocal.bak 2>/dev/null
        "$BB" tar xzf /tmp/ota.tgz -C / 2>/dev/null && sync
        MSG="Update applied. Rebooting to load it..."; (sleep 2; reboot) &
      else MSG="Upload was not a valid .tar.gz (base64)."; fi
    else MSG="No update data pasted."; fi ;;
+ setmqtt)
+   MH=$(urldec "$(field host)"); MPT=$(urldec "$(field port)"); MU=$(urldec "$(field user)")
+   MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable)
+   [ -z "$MPT" ] && MPT=1883; [ -z "$MIV" ] && MIV=30; [ "$MEN" = 1 ] || MEN=0
+   { echo "MQTT_ENABLE=$MEN"; echo "MQTT_HOST=$MH"; echo "MQTT_PORT=$MPT"
+     echo "MQTT_USER=$MU"; echo "MQTT_PASS=$MPW"; echo "MQTT_INTERVAL=$MIV"; } > "$CFG/mqtt"; sync
+   [ -f /tmp/mqtt.pid ] && kill "$(cat /tmp/mqtt.pid)" 2>/dev/null; rm -f /tmp/mqtt.pid
+   [ "$MEN" = 1 ] && [ -x "$HK/mqtt.sh" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
+   MSG="MQTT $([ "$MEN" = 1 ] && echo "enabled -> $MH:$MPT (Home Assistant discovery)" || echo disabled)." ;;
 esac
 IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
 SSID=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*ESSID:"\([^"]*\)".*/\1/p')
@@ -69,6 +78,9 @@ NTP=$(cat "$CFG/ntp" 2>/dev/null)
 WIFI_CFG=$(getcfg /home/cls.conf ssid)
 HW=/home/hwcfg.ini
 f_ptz=$(getcfg $HW support_ptz); f_onvif=$(getcfg $HW support_onvif); f_osd=$(getcfg $HW show_osd_time); f_track=$(getcfg $HW autotrackingoff)
+m_en=$(sed -n 's/^MQTT_ENABLE=//p' "$CFG/mqtt" 2>/dev/null); m_host=$(sed -n 's/^MQTT_HOST=//p' "$CFG/mqtt" 2>/dev/null)
+m_port=$(sed -n 's/^MQTT_PORT=//p' "$CFG/mqtt" 2>/dev/null); m_user=$(sed -n 's/^MQTT_USER=//p' "$CFG/mqtt" 2>/dev/null)
+m_iv=$(sed -n 's/^MQTT_INTERVAL=//p' "$CFG/mqtt" 2>/dev/null); [ -z "$m_port" ] && m_port=1883; [ -z "$m_iv" ] && m_iv=30
 ck(){ [ "$1" = 1 ] && echo checked; }
 FIRST=0; [ -f "$CFG/webui_changed" ] || FIRST=1
 cat <<EOF
@@ -115,6 +127,16 @@ Password<input type=password name=psk><input type=submit value="Save &amp; recon
 <h3>Time (NTP)</h3><div class=card><form method=post action="?action=setntp">
 NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
 <input type=submit value="Save"></form></div>
+<h3>Home Assistant (MQTT)</h3><div class=card><form method=post action="?action=setmqtt">
+<label><input type=checkbox name=enable value=1 $(ck "$m_en")> Publish status to MQTT (auto-discovered by Home Assistant)</label>
+Broker host<input type=text name=host value="$(h "$m_host")" placeholder="e.g. 192.168.1.10">
+Port<input type=text name=port value="$(h "$m_port")">
+Username <span class=muted>(optional)</span><input type=text name=user value="$(h "$m_user")">
+Password <span class=muted>(optional; leave blank to keep)</span><input type=password name=pass>
+Heartbeat seconds<input type=text name=interval value="$(h "$m_iv")">
+<input type=submit value="Save MQTT"></form>
+<p class=muted>Publishes WiFi signal, level, uptime and IP as sensors on a device named
+&ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).</p></div>
 <h3>Camera features</h3><div class=card><form method=post action="?action=setfeat">
 <label><input type=checkbox name=support_ptz value=1 $(ck "$f_ptz")> PTZ enabled</label><br>
 <label><input type=checkbox name=support_onvif value=1 $(ck "$f_onvif")> ONVIF enabled</label><br>

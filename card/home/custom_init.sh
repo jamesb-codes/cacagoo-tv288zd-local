@@ -3,7 +3,7 @@
 # GPIO PINS CONFIGURATION
 #############################
 #wifi Power, or YIYUAN 4G reset ---
-HK=/home/hack; CFG=/home/camcfg; LOG=/home/custom_init.log; BB="$HK/busybox"
+HK=/home/camlocal; CFG=/home/camcfg; LOG=/home/custom_init.log; BB="$HK/busybox"
 mkdir -p "$CFG"
 echo "ci v6 start up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
 

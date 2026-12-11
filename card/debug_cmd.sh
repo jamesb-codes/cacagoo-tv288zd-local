@@ -31,7 +31,7 @@ done
 # Install / update only when the card's version differs, or nothing is installed.
 NEW=$(cat "$SD/VERSION" 2>/dev/null)
 CUR=$(cat /home/camcfg/installed_version 2>/dev/null)
-if [ "$NEW" != "$CUR" ] || [ ! -x /home/hack/busybox ]; then
+if [ "$NEW" != "$CUR" ] || [ ! -x /home/camlocal/busybox ]; then
   echo "installing '$NEW' (was '${CUR:-none}')" >> "$LOG" 2>&1
   if sh "$SD/install.sh" "$SD" >> "$LOG" 2>&1; then
     echo "$NEW" > /home/camcfg/installed_version

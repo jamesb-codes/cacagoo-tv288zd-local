@@ -20,11 +20,13 @@ the stock app itself trustworthy.
 ## Known weaknesses (ranked)
 
 1. **Root password is the public `cxlinux`** (from the gk7102-hack project). Anyone
-   who knows the hack can SSH/telnet in as root until you change it. **Change it**
-   via the console (Passwords → SSH/telnet). HIGH until done.
-2. **Telnet (port 23) is open and cleartext** with root login. Credentials and
-   session are sniffable on the LAN. Prefer SSH (dropbear); disable telnet once SSH
-   is confirmed working. MEDIUM (LAN-only).
+   who knows the method can telnet in as root until you change it. **Change it**
+   via the console (Passwords → root). HIGH until done.
+2. **Telnet (port 23) is open and cleartext** with root login — it is the only shell.
+   No SSH server is installed: dropbear is ~350 KB and the ~5 MB flash has no room for
+   it, and telnet is enough to administer a camera that lives on an isolated VLAN.
+   Credentials and session are sniffable on that segment, so keep the camera isolated
+   and reach it only from trusted management hosts. MEDIUM (LAN-only).
 3. **ONVIF is unauthenticated.** Anyone on the same network segment can change
    camera settings via `POST /onvif/device_service` (e.g. `SetHostname`) with no
    credentials. This is in the closed `p2pcam` binary and cannot be fixed here.
@@ -41,8 +43,11 @@ the stock app itself trustworthy.
    `cls.conf`/`wpa_supplicant.conf`. Low risk (authenticated). LOW.
 7. **Captive-portal `dnsd`** answers every query with `192.168.200.1`. Only runs in
    fallback-AP mode and only serves AP clients. INFORMATIONAL.
-8. **Flash is ~full** (~5 MB JFFS2). Not a security issue but a reliability one —
-   writes can fail silently. Keep `/home` lean. INFORMATIONAL.
+8. **Flash is small** (~5 MB JFFS2). Not a security issue but a reliability one —
+   when full, JFFS2 writes can fail silently. This is why BusyBox is a trimmed
+   ~320 KB musl build (not ~1.1 MB) and the voice pack is shrunk to a beep; the
+   installer also removes the obsolete `/home/hack` layout. Keep `/home` lean.
+   INFORMATIONAL.
 
 ## Recommended deployment
 - Camera on an **IoT VLAN with no internet** and no inbound from the internet.

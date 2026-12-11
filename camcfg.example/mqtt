@@ -1,0 +1,10 @@
+# MQTT / Home Assistant discovery (optional). Copy to /home/camcfg/mqtt and edit,
+# or just fill it in from the web console's "Home Assistant (MQTT)" section.
+# When MQTT_ENABLE=1 and a host is set, the camera publishes WiFi signal, level,
+# uptime and IP as Home Assistant auto-discovered sensors (BusyBox nc, no extra bins).
+MQTT_ENABLE=0
+MQTT_HOST=
+MQTT_PORT=1883
+MQTT_USER=
+MQTT_PASS=
+MQTT_INTERVAL=30

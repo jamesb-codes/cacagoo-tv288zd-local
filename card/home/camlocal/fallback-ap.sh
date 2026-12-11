@@ -1,5 +1,5 @@
 #!/bin/sh
-HK=/home/hack; CFG=/home/camcfg; BB="$HK/busybox"; ETC=/tmp/ap
+HK=/home/camlocal; CFG=/home/camcfg; BB="$HK/busybox"; ETC=/tmp/ap
 AP_SSID=$(cat "$CFG/ap_ssid" 2>/dev/null); [ -z "$AP_SSID" ] && AP_SSID="CloudCam-Setup"
 AP_PASS=$(cat "$CFG/ap_pass" 2>/dev/null); [ -z "$AP_PASS" ] && AP_PASS="configure-me-123"
 mkdir -p "$ETC" /var/run/hostapd

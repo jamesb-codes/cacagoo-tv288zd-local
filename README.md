@@ -20,8 +20,12 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
   radio and never wakes it.
 - **Blocks the cloud** (`icloseli` / `arcsoft` null-routed in `/etc/hosts`).
 - **Web console** on `:8080` (BusyBox `httpd`, HTTP basic auth): device details
-  (IP, RTSP, ONVIF, SSH), and config for WiFi, NTP, camera feature toggles
-  (PTZ / ONVIF / OSD / auto-track), and the web + SSH passwords.
+  (IP, RTSP, ONVIF, telnet), live WiFi signal + PTZ control pad, and config for
+  WiFi, NTP, camera feature toggles (PTZ / ONVIF / OSD / auto-track), MQTT, the web
+  and root passwords, plus OTA update and reboot.
+- **MQTT → Home Assistant** (optional): publishes WiFi signal, level, uptime and IP
+  as Home Assistant auto-discovered sensors, using only BusyBox `nc` — no extra
+  binary. Configure it from the console; see `camcfg.example/mqtt`.
 - **Voice → beep**: the spoken voice pack is rebuilt to the `di.wav` beep, so the
   camera beeps on connect instead of talking.
 - **Secure fallback AP + captive portal** (`fallback-ap.sh`): only if WiFi is lost
@@ -33,10 +37,11 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
 
 ```
 /home/custom_init.sh          # boot hook (this repo)
-/home/hack/busybox            # BusyBox with httpd/dnsd/cryptpw (from gk7102-hack)
-/home/hack/fallback-ap.sh     # fallback AP + captive portal
-/home/hack/www/               # web console (index.html + cgi-bin/api)
-/home/hack/etc/{hosts,passwd,shadow,group}   # cloud-block + root login
+/home/camlocal/busybox        # trimmed BusyBox: httpd/cryptpw/base64/tar/nc/dnsd (built here)
+/home/camlocal/fallback-ap.sh # fallback AP + captive portal
+/home/camlocal/mqtt.sh        # MQTT -> Home Assistant publisher
+/home/camlocal/www/           # web console (index.html + cgi-bin/api)
+/home/camlocal/etc/{hosts,passwd,shadow,group}   # cloud-block + root login
 /home/camcfg/                 # runtime config (see camcfg.example/)
   cls.conf    wifi creds for p2pcam       (DO NOT COMMIT — has WiFi password)
   ap_ssid     fallback AP SSID
@@ -44,23 +49,30 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
   ap_enable   presence enables the fallback AP
   httpd.conf  web console basic-auth  (/:user:pass)
   ntp         NTP server (blank = gateway)
+  mqtt        MQTT / Home Assistant settings (see camcfg.example/mqtt)
   shadow      overrides root password
 ```
 
-`busybox` and the `hack/` helpers come from the
-[`dc35956/gk7102-hack`](https://github.com/dc35956/gk7102-hack) SD project, which
-is how root is obtained in the first place (SD card, no soldering).
+Root is obtained with the
+[`dc35956/gk7102-hack`](https://github.com/dc35956/gk7102-hack) SD method (no
+soldering); `card/etc/` and `card/debug_cmd.sh` follow that project. The BusyBox in
+`card/bin/` is **not** theirs — it is a small, static, musl-linked build made just
+for this project (see **Building the BusyBox** below) so it fits the tiny flash.
 
 ## Install (summary)
 
-1. Get root via the gk7102-hack SD card (telnet/SSH `root`, default `cxlinux`).
-2. Copy this repo's files into `/home` and `/home/hack/` (BusyBox too).
+The easy path is the one-insert card (below). Manually:
+
+1. Get root via the gk7102-hack SD card (telnet `root`, default `cxlinux`).
+2. Copy this repo's `card/home/` into `/home` (so helpers land in `/home/camlocal/`)
+   and `card/bin/busybox` to `/home/camlocal/busybox`.
 3. Create `/home/camcfg/` from `camcfg.example/` with your real values.
 4. Rebuild `/home/VOICE.tgz` to beep-only.
 5. Reboot; the camera joins WiFi on its own, cloud-free.
 
-**Flash is tiny (~5 MB).** Keep `/home` lean (the beep-only `VOICE.tgz` is ~2 KB
-vs ~500 KB stock).
+**Flash is tiny (~5 MB JFFS2).** Keep `/home` lean — that is why the BusyBox is a
+trimmed ~200 KB musl build (a full one is ~1.1 MB) and the voice pack is shrunk to a
+~2 KB beep (vs ~500 KB stock).
 
 See [`SECURITY.md`](SECURITY.md) for the threat model and known weaknesses — this
 camera's stock app is fundamentally insecure (unauthenticated ONVIF/RTSP), so
@@ -98,8 +110,29 @@ recovery card.
 - Fallback-AP password defaults to the camera's MAC; change `card/home/camcfg/ap_pass`
   for a stronger one, and create `card/home/camcfg/ap_enable` to turn the AP on.
 
-### Bundled third-party binaries
-`card/bin/busybox` and `card/bin/dropbearmulti` come from
-[`dc35956/gk7102-hack`](https://github.com/dc35956/gk7102-hack) (the SD method used
-to get root on these GK7102 cameras). They're included for convenient single-insert
-installs on James's own hardware. BusyBox is GPL; see its project for source.
+## Building the BusyBox
+
+`card/bin/busybox` is a trimmed, statically-linked, **musl** ARM build (armv5 soft-float,
+runs on the GK7102S' ARM1176). Only the applets this project needs are enabled, so it is
+~200 KB instead of ~1.1 MB — the difference between fitting the flash and not. The exact
+config used is `card/bin/busybox.config`.
+
+Reproduce it (needs Docker, or adapt the script to a local musl cross-toolchain):
+
+```sh
+tools/build-busybox.sh      # builds BusyBox 1.36.1 + prints size/applets
+```
+
+BusyBox is GPL-2.0. The upstream source is at <https://busybox.net/>; the build script
+and `busybox.config` here are everything needed to reproduce the binary.
+
+## Credits & license
+
+- Root access method, `debug_cmd.sh` bootstrap and `etc/` seed: the
+  [`dc35956/gk7102-hack`](https://github.com/dc35956/gk7102-hack) project.
+- [BusyBox](https://busybox.net/) (GPL-2.0) — rebuilt here from source.
+- Everything else in this repo is provided as-is, under the MIT license (see `LICENSE`),
+  with **no warranty**. You are flashing/altering a cheap camera at your own risk.
+
+> ⚠️ The default telnet root password is the public `cxlinux` from the gk7102-hack
+> project (shipped in `card/etc/`). **Change it** on first run (console → Passwords).
