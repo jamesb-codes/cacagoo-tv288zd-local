@@ -65,3 +65,41 @@ vs ~500 KB stock).
 See [`SECURITY.md`](SECURITY.md) for the threat model and known weaknesses — this
 camera's stock app is fundamentally insecure (unauthenticated ONVIF/RTSP), so
 **network isolation on a locked-down VLAN is the primary control.**
+
+## One-insert install & SD self-heal (`card/`)
+
+`card/` is a ready-to-write SD card layout that installs everything in a **single
+insert**, and doubles as a **self-heal/update** mechanism.
+
+Write `card/`'s contents to the root of a FAT32 microSD, put it in the camera, and
+power on. The stock firmware auto-runs `card/debug_cmd.sh`, which:
+
+1. Bootstraps root access (so the camera is reachable even mid-install).
+2. Runs `install.sh` **only if** the card's `VERSION` differs from
+   `/home/camcfg/installed_version` (or nothing is installed yet) — copying the
+   payload into `/home`, restoring BusyBox, shrinking the voice pack to a beep, and
+   setting config defaults without clobbering your settings.
+
+Then **remove the card** — normal running is card-out.
+
+**Self-heal / updates (fixes "no network, can't reach the console"):** bump
+`VERSION` and update the files under `card/`, write the card, insert it, and power
+on. On boot it reinstalls the new version into `/home` — no network or console
+needed. Leaving a same-version card in does nothing (idempotent), so it's safe as a
+recovery card.
+
+> ⚠️ Keep the card **out** for normal running — card-in boots can still let the
+> stock `p2pcam` drop to its setup AP. Use the card to install, update, or recover.
+
+### Per-camera prep
+- WiFi: put the camera's credentials in `card/home/camcfg/cls.conf`
+  (`[cls_server]` / `ssid = ...` / `passwd = ...`) before writing the card, or set
+  WiFi from the console after first boot.
+- Fallback-AP password defaults to the camera's MAC; change `card/home/camcfg/ap_pass`
+  for a stronger one, and create `card/home/camcfg/ap_enable` to turn the AP on.
+
+### Bundled third-party binaries
+`card/bin/busybox` and `card/bin/dropbearmulti` come from
+[`dc35956/gk7102-hack`](https://github.com/dc35956/gk7102-hack) (the SD method used
+to get root on these GK7102 cameras). They're included for convenient single-insert
+installs on James's own hardware. BusyBox is GPL; see its project for source.

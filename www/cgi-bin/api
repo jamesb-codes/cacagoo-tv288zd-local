@@ -3,10 +3,10 @@ HK=/home/hack; CFG=/home/camcfg; BB="$HK/busybox"
 echo "Content-type: text/html"; echo ""
 mkdir -p "$CFG" 2>/dev/null
 urldec(){ printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
-field(){ printf '%s' "$BODY" | tr '&' '\n' | sed -n "s/^$1=//p" | head -1; }
+field(){ printf '%s' "&$BODY" | sed -n "s/.*&$1=\([^&]*\).*/\1/p"; }
 h(){ printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | head -1; }
-[ "$REQUEST_METHOD" = POST ] && { read -n "${CONTENT_LENGTH:-0}" BODY; }
+getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | sed -n 1p; }
+[ "$REQUEST_METHOD" = POST ] && BODY=$(dd bs=1 count="${CONTENT_LENGTH:-0}" 2>/dev/null)
 ACT=$(printf '%s' "$QUERY_STRING" | sed -n 's/.*action=\([^&]*\).*/\1/p')
 MSG=""
 case "$ACT" in
@@ -39,7 +39,7 @@ case "$ACT" in
    HW=/home/hwcfg.ini
    for k in support_ptz support_onvif show_osd_time autotrackingoff; do
      v=$(field "$k"); [ -z "$v" ] && v=0
-     if grep -q "^$k" "$HW" 2>/dev/null; then sed -i "s/^$k = .*/$k = $v/" "$HW"; else echo "$k = $v" >> "$HW"; fi
+     sed -i "/^$k /d; /^$k=/d" "$HW"; echo "$k = $v" >> "$HW"
    done
    sync; MSG="Camera features updated. Rebooting to apply..."; (sleep 2; reboot) & ;;
 esac

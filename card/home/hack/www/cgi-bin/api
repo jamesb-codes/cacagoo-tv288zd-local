@@ -1,0 +1,102 @@
+#!/bin/sh
+HK=/home/hack; CFG=/home/camcfg; BB="$HK/busybox"
+echo "Content-type: text/html"; echo ""
+mkdir -p "$CFG" 2>/dev/null
+urldec(){ printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
+field(){ printf '%s' "&$BODY" | sed -n "s/.*&$1=\([^&]*\).*/\1/p"; }
+h(){ printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
+getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | sed -n 1p; }
+[ "$REQUEST_METHOD" = POST ] && BODY=$(dd bs=1 count="${CONTENT_LENGTH:-0}" 2>/dev/null)
+ACT=$(printf '%s' "$QUERY_STRING" | sed -n 's/.*action=\([^&]*\).*/\1/p')
+MSG=""
+case "$ACT" in
+ setwifi)
+   S=$(urldec "$(field ssid)"); P=$(urldec "$(field psk)")
+   if [ -n "$S" ]; then
+     printf '[cls_server]\nssid = %s\npasswd = %s\n' "$S" "$P" > "$CFG/cls.conf"; cp -f "$CFG/cls.conf" /home/cls.conf
+     printf 'ctrl_interface=/var/run/wpa_supplicant\nupdate_config=1\nnetwork={\nscan_ssid=1\nssid="%s"\npsk="%s"\nkey_mgmt=WPA-PSK\n}\n' "$S" "$P" > /home/wpa_supplicant.conf
+     sync; MSG="WiFi set to '$S'. Rebooting to apply..."; (sleep 2; reboot) &
+   else MSG="No SSID given."; fi ;;
+ setntp)
+   N=$(urldec "$(field ntp)"); printf '%s' "$N" > "$CFG/ntp"; sync
+   [ -n "$N" ] && ntpd -q -n -p "$N" 2>/dev/null && hwclock -w 2>/dev/null
+   MSG="NTP server set to '${N:-gateway}'." ;;
+ setwebpass)
+   U=$(urldec "$(field user)"); W=$(urldec "$(field pass)"); [ -z "$U" ] && U=admin
+   if [ -n "$W" ]; then printf '/:%s:%s\n' "$U" "$W" > "$CFG/httpd.conf"; : > "$CFG/webui_changed"; sync
+     MSG="Web login updated (user '$U'). Reloading web server; log in again."; (sleep 2; killall httpd; "$BB" httpd -p 8080 -h "$HK/www" -c "$CFG/httpd.conf") &
+   else MSG="No web password given."; fi ;;
+ setsshpass)
+   W=$(urldec "$(field pass)")
+   if [ -n "$W" ]; then
+     HASH=$(printf '%s' "$W" | "$BB" cryptpw -m sha512 2>/dev/null || printf '%s' "$W" | "$BB" cryptpw 2>/dev/null)
+     if [ -n "$HASH" ]; then printf 'root:%s:10933:0:99999:7:::\n' "$HASH" > "$CFG/shadow"
+       grep -v '^root:' /etc/shadow >> "$CFG/shadow" 2>/dev/null
+       mount --bind "$CFG/shadow" /etc/shadow 2>/dev/null; sync; MSG="SSH/telnet root password changed."
+     else MSG="Could not hash password."; fi
+   else MSG="No SSH password given."; fi ;;
+ setfeat)
+   HW=/home/hwcfg.ini
+   for k in support_ptz support_onvif show_osd_time autotrackingoff; do
+     v=$(field "$k"); [ -z "$v" ] && v=0
+     sed -i "/^$k /d; /^$k=/d" "$HW"; echo "$k = $v" >> "$HW"
+   done
+   sync; MSG="Camera features updated. Rebooting to apply..."; (sleep 2; reboot) & ;;
+esac
+IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+SSID=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*ESSID:"\([^"]*\)".*/\1/p')
+MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p')
+UP=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+NTP=$(cat "$CFG/ntp" 2>/dev/null)
+WIFI_CFG=$(getcfg /home/cls.conf ssid)
+HW=/home/hwcfg.ini
+f_ptz=$(getcfg $HW support_ptz); f_onvif=$(getcfg $HW support_onvif); f_osd=$(getcfg $HW show_osd_time); f_track=$(getcfg $HW autotrackingoff)
+ck(){ [ "$1" = 1 ] && echo checked; }
+FIRST=0; [ -f "$CFG/webui_changed" ] || FIRST=1
+cat <<EOF
+<!doctype html><meta name=viewport content="width=device-width,initial-scale=1"><title>Camera console</title>
+<style>body{font-family:sans-serif;max-width:46em;margin:1.5em auto;padding:0 1em;color:#222}
+h2{border-bottom:2px solid #0a7;padding-bottom:.2em}h3{margin-top:1.6em}
+.card{background:#f6f8f8;border:1px solid #dde;border-radius:8px;padding:.8em 1em;margin:.6em 0}
+table{width:100%;border-collapse:collapse}td{padding:.2em .4em;border-bottom:1px solid #eee;font-size:.95em}
+input[type=text],input[type=password]{width:100%;padding:.4em;box-sizing:border-box;margin:.2em 0 .6em}
+input[type=submit]{background:#0a7;color:#fff;border:0;padding:.5em 1em;border-radius:6px}
+.msg{background:#ffeec2;border:1px solid #e6c05a;padding:.6em;border-radius:6px}
+.warn{background:#ffd6d6;border:1px solid #e35;padding:.6em;border-radius:6px;font-weight:bold}
+code{background:#eef;padding:.1em .3em;border-radius:4px}.muted{color:#888;font-size:.85em}</style>
+<h2>Camera console</h2>
+EOF
+[ -n "$MSG" ] && echo "<p class=msg>$(h "$MSG")</p>"
+[ "$FIRST" = 1 ] && echo "<p class=warn>Default web login (admin / admin) is still in use. Set a new web password below.</p>"
+cat <<EOF
+<h3>Device</h3><div class=card><table>
+<tr><td>IP address</td><td><code>$(h "$IP")</code></td></tr>
+<tr><td>WiFi (connected)</td><td><code>$(h "$SSID")</code></td></tr>
+<tr><td>MAC</td><td><code>$(h "$MAC")</code></td></tr>
+<tr><td>Uptime</td><td>${UP}s</td></tr>
+<tr><td>RTSP main</td><td><code>rtsp://admin:@$IP:554/11</code></td></tr>
+<tr><td>RTSP sub</td><td><code>rtsp://admin:@$IP:554/12</code></td></tr>
+<tr><td>ONVIF</td><td><code>http://$IP/onvif/device_service</code> (user <code>admin</code>, no password)</td></tr>
+<tr><td>SSH / telnet</td><td><code>root@$IP</code></td></tr>
+</table><p class=muted>RTSP/ONVIF use admin with a blank password, baked into the camera app and not changeable here.</p></div>
+<h3>WiFi</h3><div class=card><form method=post action="?action=setwifi">
+Network name (SSID)<input type=text name=ssid value="$(h "$WIFI_CFG")">
+Password<input type=password name=psk><input type=submit value="Save &amp; reconnect"></form>
+<p class=muted>Saves and reboots to join. Fallback AP appears only after sustained WiFi loss.</p></div>
+<h3>Time (NTP)</h3><div class=card><form method=post action="?action=setntp">
+NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
+<input type=submit value="Save"></form></div>
+<h3>Camera features</h3><div class=card><form method=post action="?action=setfeat">
+<label><input type=checkbox name=support_ptz value=1 $(ck "$f_ptz")> PTZ enabled</label><br>
+<label><input type=checkbox name=support_onvif value=1 $(ck "$f_onvif")> ONVIF enabled</label><br>
+<label><input type=checkbox name=show_osd_time value=1 $(ck "$f_osd")> Show time overlay (OSD)</label><br>
+<label><input type=checkbox name=autotrackingoff value=1 $(ck "$f_track")> Auto-tracking OFF</label><br><br>
+<input type=submit value="Save &amp; reboot"></form></div>
+<h3>Passwords</h3><div class=card>
+<form method=post action="?action=setwebpass"><b>Web console login</b>
+User<input type=text name=user value="admin">Password<input type=password name=pass>
+<input type=submit value="Set web login"></form><hr>
+<form method=post action="?action=setsshpass"><b>SSH / telnet (root)</b>
+New password<input type=password name=pass><input type=submit value="Set SSH password"></form></div>
+<p class=muted>Cloud blocked &middot; local only.</p>
+EOF
