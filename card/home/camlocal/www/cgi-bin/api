@@ -57,6 +57,23 @@ case "$ACT" in
        MSG="Update applied. Rebooting to load it..."; (sleep 2; reboot) &
      else MSG="Upload was not a valid .tar.gz (base64)."; fi
    else MSG="No update data pasted."; fi ;;
+ otabin)
+   # raw .tar.gz uploaded as the POST body (see the file picker in the Update section)
+   dd bs=1 count="${CONTENT_LENGTH:-0}" of=/tmp/ota.tgz 2>/dev/null
+   if [ -s /tmp/ota.tgz ] && "$BB" tar tzf /tmp/ota.tgz >/dev/null 2>&1; then
+     cp -rp /home/camlocal /home/camlocal.bak 2>/dev/null
+     "$BB" tar xzf /tmp/ota.tgz -C / 2>/dev/null && sync
+     MSG="Update uploaded and applied. Rebooting to load it..."; (sleep 2; reboot) &
+   else MSG="Uploaded file was not a valid .tar.gz."; fi ;;
+ sethostname)
+   NH=$(urldec "$(field hostname)")
+   # keep it to a sane DNS label
+   NH=$(printf '%s' "$NH" | sed 's/[^A-Za-z0-9-]//g' | cut -c1-32)
+   if [ -n "$NH" ]; then
+     printf '%s\n' "$NH" > "$CFG/hostname"; hostname "$NH" 2>/dev/null
+     printf '%s\n' "$NH" > /proc/sys/kernel/hostname 2>/dev/null; sync
+     MSG="Hostname set to '$NH'."
+   else MSG="No valid hostname given (use letters, digits, hyphen)."; fi ;;
  setmqtt)
    MH=$(urldec "$(field host)"); MPT=$(urldec "$(field port)"); MU=$(urldec "$(field user)")
    MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable)
@@ -68,6 +85,7 @@ case "$ACT" in
    MSG="MQTT $([ "$MEN" = 1 ] && echo "enabled -> $MH:$MPT (Home Assistant discovery)" || echo disabled)." ;;
 esac
 IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
+HOST=$(cat /proc/sys/kernel/hostname 2>/dev/null)
 SSID=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*ESSID:"\([^"]*\)".*/\1/p')
 MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p')
 LQ=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Link Quality[=:]\([0-9]*\/[0-9]*\).*/\1/p')
@@ -102,6 +120,7 @@ EOF
 QP=$(echo "$LQ" | cut -d/ -f1); QT=$(echo "$LQ" | cut -d/ -f2); PCT=0; [ -n "$QP" ] && [ -n "$QT" ] && [ "$QT" -gt 0 ] 2>/dev/null && PCT=$((QP*100/QT))
 cat <<EOF
 <h3>Device</h3><div class=card><table>
+<tr><td>Hostname</td><td><code>$(h "${HOST:-?}")</code></td></tr>
 <tr><td>IP address</td><td><code>$(h "$IP")</code></td></tr>
 <tr><td>WiFi</td><td><code>$(h "$SSID")</code></td></tr>
 <tr><td>Signal</td><td>${LQ:-?} &nbsp;<span class=bar style="display:inline-block;width:8em;vertical-align:middle"><i style="width:${PCT}%"></i></span> &nbsp;(level ${SL:-?})</td></tr>
@@ -124,6 +143,10 @@ cat <<EOF
 <h3>WiFi</h3><div class=card><form method=post action="?action=setwifi">
 Network name (SSID)<input type=text name=ssid value="$(h "$WIFI_CFG")">
 Password<input type=password name=psk><input type=submit value="Save &amp; reconnect"></form></div>
+<h3>Hostname</h3><div class=card><form method=post action="?action=sethostname">
+Device hostname<input type=text name=hostname value="$(h "$HOST")" placeholder="e.g. cam-frontdoor">
+<input type=submit value="Set hostname"></form>
+<p class=muted>Letters, digits and hyphens. Applied now and on every boot; shows in DHCP leases and the telnet prompt.</p></div>
 <h3>Time (NTP)</h3><div class=card><form method=post action="?action=setntp">
 NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
 <input type=submit value="Save"></form></div>
@@ -150,9 +173,21 @@ User<input type=text name=user value="admin">Password<input type=password name=p
 <form method=post action="?action=setsshpass"><b>SSH / telnet (root)</b>
 New password<input type=password name=pass><input type=submit value="Set SSH password"></form></div>
 <h3>Update (OTA)</h3><div class=card>
-<p class=muted>On your computer: <code>cd repo &amp;&amp; tar czf - card/home | base64</code>, then paste the output here. It extracts into <code>/home</code> and reboots. (SD card remains the backup/recovery path.)</p>
-<form method=post action="?action=ota"><textarea name=payload rows=5 placeholder="paste base64 of a .tar.gz"></textarea>
-<input type=submit value="Apply update &amp; reboot"></form></div>
+<p class=muted><b>Upload a .tar.gz</b> built from the repo (e.g. a GitHub release asset:
+<code>tar czf ota.tgz -C card home</code>). It extracts into <code>/home</code> and reboots.
+The SD card remains the backup/recovery path.</p>
+<input type=file id=otaf accept=".gz,.tgz,.tar.gz,application/gzip">
+<input type=button id=otab value="Upload &amp; apply" onclick="otaUp()">
+<p class=muted>Or paste base64 of the .tar.gz instead:</p>
+<form method=post action="?action=ota"><textarea name=payload rows=4 placeholder="paste base64 of a .tar.gz"></textarea>
+<input type=submit value="Apply pasted update &amp; reboot"></form>
+<script>
+function otaUp(){var f=document.getElementById('otaf').files[0];if(!f){alert('Choose a .tar.gz first');return;}
+var b=document.getElementById('otab');b.disabled=true;b.value='Uploading...';
+fetch('?action=otabin',{method:'POST',body:f,headers:{'Content-Type':'application/octet-stream'}})
+.then(function(r){return r.text();}).then(function(t){document.open();document.write(t);document.close();})
+.catch(function(e){b.disabled=false;b.value='Upload failed - retry';});}
+</script></div>
 <h3>Maintenance</h3><div class=card><form method=post action="?action=reboot" onsubmit="return confirm('Reboot the camera?')">
 <input type=submit value="Reboot camera"></form></div>
 <p class=muted>Cloud blocked &middot; local only.</p>

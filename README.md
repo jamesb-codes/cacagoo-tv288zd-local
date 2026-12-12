@@ -21,8 +21,9 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
 - **Blocks the cloud** (`icloseli` / `arcsoft` null-routed in `/etc/hosts`).
 - **Web console** on `:8080` (BusyBox `httpd`, HTTP basic auth): device details
   (IP, RTSP, ONVIF, telnet), live WiFi signal + PTZ control pad, and config for
-  WiFi, NTP, camera feature toggles (PTZ / ONVIF / OSD / auto-track), MQTT, the web
-  and root passwords, plus OTA update and reboot.
+  WiFi, hostname, NTP, camera feature toggles (PTZ / ONVIF / OSD / auto-track),
+  MQTT, the web and root passwords, plus OTA update (upload a `.tar.gz` or paste
+  base64) and reboot.
 - **MQTT → Home Assistant** (optional): publishes WiFi signal, level, uptime and IP
   as Home Assistant auto-discovered sensors, using only BusyBox `nc` — no extra
   binary. Configure it from the console; see `camcfg.example/mqtt`.
@@ -109,6 +110,19 @@ recovery card.
   WiFi from the console after first boot.
 - Fallback-AP password defaults to the camera's MAC; change `card/home/camcfg/ap_pass`
   for a stronger one, and create `card/home/camcfg/ap_enable` to turn the AP on.
+
+## Updating a camera (OTA)
+
+Script/console changes can be pushed to a running camera without the SD card:
+
+1. Publish a **GitHub Release** (tag it, e.g. `v9.1`). The `release-ota` workflow
+   builds and attaches `ota-home-<tag>.tgz` (+ a `.b64`) and `card-<tag>.zip`.
+2. In the camera console → **Update (OTA)**, either pick the `.tgz` file (uploaded
+   as a raw POST) or paste the `.b64`. It extracts into `/home` and reboots.
+
+The OTA payload updates the **scripts/console only**, not the BusyBox binary — if a
+release changes `card/bin/busybox`, re-flash that camera with the SD card
+(`card-<tag>.zip`). The SD card stays the backup/recovery path.
 
 ## Building the BusyBox
 

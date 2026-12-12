@@ -1,0 +1,58 @@
+name: Build OTA + card release assets
+
+# When you publish a GitHub Release, this builds the artifacts you upload to a
+# camera over the console's "Update (OTA)" section and attaches them to the release:
+#   - ota-home-<tag>.tgz      the OTA payload (card/home/ -> extracts to /home)
+#   - ota-home-<tag>.tgz.b64  the same, base64 (for the console's paste box)
+#   - card-<tag>.zip          the full SD-card layout (for a fresh one-insert install)
+# You can also run it manually (workflow_dispatch) to download the artifacts
+# without a release.
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Determine tag
+        id: tag
+        run: echo "tag=${GITHUB_REF_NAME:-manual}" >> "$GITHUB_OUTPUT"
+
+      - name: Build OTA payload (scripts; extracts into /home)
+        run: |
+          set -eu
+          T="${{ steps.tag.outputs.tag }}"
+          # The OTA payload carries card/home/ so it lands at /home/... on the camera.
+          # It updates the scripts/console, NOT the BusyBox binary (use the SD card for that).
+          tar czf "ota-home-${T}.tgz" -C card home
+          base64 "ota-home-${T}.tgz" > "ota-home-${T}.tgz.b64"
+          # Full card layout for a fresh one-insert install.
+          ( cd card && zip -rq "../card-${T}.zip" . )
+          ls -l ota-home-* card-*.zip
+          echo "tar contents:"; tar tzf "ota-home-${T}.tgz"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ota-${{ steps.tag.outputs.tag }}
+          path: |
+            ota-home-*.tgz
+            ota-home-*.tgz.b64
+            card-*.zip
+
+      - name: Attach to the release
+        if: github.event_name == 'release'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            ota-home-*.tgz
+            ota-home-*.tgz.b64
+            card-*.zip

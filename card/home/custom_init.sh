@@ -3,9 +3,14 @@
 # GPIO PINS CONFIGURATION
 #############################
 #wifi Power, or YIYUAN 4G reset ---
+# BB is a trimmed BusyBox (httpd/cryptpw/base64/tar/nc) built just for this camera;
+# the stock /bin/busybox lacks httpd. Keep /home lean - flash is ~5MB JFFS2.
 HK=/home/camlocal; CFG=/home/camcfg; LOG=/home/custom_init.log; BB="$HK/busybox"
 mkdir -p "$CFG"
-echo "ci v6 start up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
+echo "ci v9 start up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
+
+# 0) apply a persisted hostname (set from the console)
+[ -s "$CFG/hostname" ] && hostname "$(cat "$CFG/hostname")" 2>/dev/null
 
 # 1) persistent root login first
 for f in passwd shadow group hosts; do [ -f "$HK/etc/$f" ] && mount --bind "$HK/etc/$f" "/etc/$f" 2>/dev/null; done
@@ -24,6 +29,9 @@ fi
 # 4) web console with BASIC AUTH (default admin:admin until changed on first run)
 [ -s "$CFG/httpd.conf" ] || printf '/:admin:admin\n' > "$CFG/httpd.conf"
 if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www" -c "$CFG/httpd.conf" 2>/dev/null; fi
+
+# 4b) MQTT status publisher -> Home Assistant discovery (opt-in: needs camcfg/mqtt)
+[ -x "$HK/mqtt.sh" ] && [ -f "$CFG/mqtt" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
 
 # 5) background: power-save belt, NTP, and a CONSERVATIVE no-network fallback AP
 (
@@ -50,5 +58,5 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
     sleep 5
   done
 ) &
-echo "ci v6 done up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
+echo "ci v9 done up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
 exit 0
