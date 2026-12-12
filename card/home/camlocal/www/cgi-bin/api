@@ -6,8 +6,20 @@ urldec(){ printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
 field(){ printf '%s' "&$BODY" | sed -n "s/.*&$1=\([^&]*\).*/\1/p"; }
 h(){ printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
 getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | sed -n 1p; }
-[ "$REQUEST_METHOD" = POST ] && BODY=$(dd bs=1 count="${CONTENT_LENGTH:-0}" 2>/dev/null)
+apply_ota(){ # $1 = .tar.gz path; validate for real, then extract into /
+  [ "$(wc -c <"$1" 2>/dev/null)" -gt 100 ] || return 1    # reject empty/partial (tar tzf passes on empty!)
+  "$BB" tar tzf "$1" 2>/dev/null | grep -q . || return 1   # must list >=1 entry
+  cp -rp /home/camlocal /home/camlocal.bak 2>/dev/null
+  ( cd / && "$BB" tar xzf "$1" ) 2>/dev/null || return 1
+  sync; return 0
+}
 ACT=$(printf '%s' "$QUERY_STRING" | sed -n 's/.*action=\([^&]*\).*/\1/p')
+# Read the POST body. otabin is a raw binary upload -> stream straight to a file
+# (command substitution would strip NUL bytes and corrupt it); forms go to $BODY.
+if [ "$REQUEST_METHOD" = POST ]; then
+  if [ "$ACT" = otabin ]; then dd bs=1 count="${CONTENT_LENGTH:-0}" of=/tmp/ota.tgz 2>/dev/null
+  else BODY=$(dd bs=1 count="${CONTENT_LENGTH:-0}" 2>/dev/null); fi
+fi
 MSG=""
 case "$ACT" in
  setwifi)
@@ -48,22 +60,12 @@ case "$ACT" in
    D=$(printf '%s' "$QUERY_STRING" | sed -n 's/.*dir=\([0-9a-h]\).*/\1/p')
    if [ -n "$D" ] && [ -x /home/ptz_test ]; then printf '%s\nq\n' "$D" | /home/ptz_test >/dev/null 2>&1; MSG="PTZ move sent."; else MSG="PTZ unavailable."; fi ;;
  ota)
-   B=$(urldec "$(field payload)")
-   if [ -n "$B" ]; then
-     printf '%s' "$B" | "$BB" base64 -d > /tmp/ota.tgz 2>/dev/null
-     if "$BB" tar tzf /tmp/ota.tgz >/dev/null 2>&1; then
-       cp -rp /home/camlocal /home/camlocal.bak 2>/dev/null
-       "$BB" tar xzf /tmp/ota.tgz -C / 2>/dev/null && sync
-       MSG="Update applied. Rebooting to load it..."; (sleep 2; reboot) &
-     else MSG="Upload was not a valid .tar.gz (base64)."; fi
-   else MSG="No update data pasted."; fi ;;
+   printf '%s' "$(urldec "$(field payload)")" | "$BB" base64 -d > /tmp/ota.tgz 2>/dev/null
+   if apply_ota /tmp/ota.tgz; then MSG="Update applied. Rebooting to load it..."; (sleep 2; reboot) &
+   else MSG="Paste was not a valid/complete .tar.gz - large pastes can truncate, use the file upload."; fi ;;
  otabin)
-   # raw .tar.gz uploaded as the POST body (see the file picker in the Update section)
-   dd bs=1 count="${CONTENT_LENGTH:-0}" of=/tmp/ota.tgz 2>/dev/null
-   if [ -s /tmp/ota.tgz ] && "$BB" tar tzf /tmp/ota.tgz >/dev/null 2>&1; then
-     cp -rp /home/camlocal /home/camlocal.bak 2>/dev/null
-     "$BB" tar xzf /tmp/ota.tgz -C / 2>/dev/null && sync
-     MSG="Update uploaded and applied. Rebooting to load it..."; (sleep 2; reboot) &
+   # raw .tar.gz streamed to /tmp/ota.tgz above (see the file picker in the Update section)
+   if apply_ota /tmp/ota.tgz; then MSG="Update uploaded and applied. Rebooting to load it..."; (sleep 2; reboot) &
    else MSG="Uploaded file was not a valid .tar.gz."; fi ;;
  sethostname)
    NH=$(urldec "$(field hostname)")
