@@ -45,6 +45,13 @@ cp "$SD/home/camlocal/www/cgi-bin/api"      "$HK/www/cgi-bin/api";       chmod 7
 # WiFi creds: if the card carries camcfg/cls.conf (e.g. a per-camera prep), install it.
 [ -f "$SD/home/camcfg/cls.conf" ] && [ ! -s /home/camcfg/cls.conf ] && cp "$SD/home/camcfg/cls.conf" /home/camcfg/cls.conf
 
+# 6b) First-run onboarding: if no WiFi is configured yet (fresh camera), enable the
+#     fallback AP so the user can join 'CloudCam-Setup' and set WiFi from the console.
+#     Harmless once WiFi works - the AP only comes up after ~3 min of no network.
+if [ ! -s /home/wpa_supplicant.conf ] && [ ! -s /home/cls.conf ] && [ ! -s /home/camcfg/cls.conf ]; then
+  : > /home/camcfg/ap_enable
+fi
+
 # 7) Bring the console up immediately (so a recovery insert fixes a dead console
 #    without waiting for the next reboot). custom_init.sh handles it on later boots.
 sync

@@ -1,7 +1,12 @@
 #!/bin/sh
 HK=/home/camlocal; CFG=/home/camcfg; BB="$HK/busybox"; ETC=/tmp/ap
 AP_SSID=$(cat "$CFG/ap_ssid" 2>/dev/null); [ -z "$AP_SSID" ] && AP_SSID="CloudCam-Setup"
-AP_PASS=$(cat "$CFG/ap_pass" 2>/dev/null); [ -z "$AP_PASS" ] && AP_PASS="configure-me-123"
+# AP password: camcfg/ap_pass if set, else the wlan0 MAC without colons (read HERE,
+# when wlan0 is up - at install time it may not be, which is why install.sh's copy
+# could end up blank). Last resort a static default so the AP is never left open.
+AP_PASS=$(cat "$CFG/ap_pass" 2>/dev/null)
+[ -z "$AP_PASS" ] && AP_PASS=$(cat /sys/class/net/wlan0/address 2>/dev/null | tr -d ':')
+[ -z "$AP_PASS" ] && AP_PASS="configure-me-123"
 mkdir -p "$ETC" /var/run/hostapd
 killall wpa_supplicant udhcpc 2>/dev/null
 ifconfig wlan0 down 2>/dev/null; sleep 1; ifconfig wlan0 up 2>/dev/null

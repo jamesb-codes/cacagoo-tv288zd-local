@@ -15,7 +15,9 @@ for d in /tmp/mnt/mmc01/0 /media /mnt/sd; do
 done
 if [ -z "$SD" ]; then
   mkdir -p /mnt/sd 2>/dev/null
-  mount -t vfat /dev/mmcblk0p1 /mnt/sd 2>/dev/null
+  # Try the partition node first, then the whole device: some units' kernels never
+  # create mmcblk0p1, so the card must be a partitionless (superfloppy) FAT on mmcblk0.
+  mount -t vfat /dev/mmcblk0p1 /mnt/sd 2>/dev/null || mount -t vfat /dev/mmcblk0 /mnt/sd 2>/dev/null
   [ -f /mnt/sd/VERSION ] && SD=/mnt/sd
 fi
 [ -z "$SD" ] && exit 0
