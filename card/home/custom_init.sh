@@ -7,10 +7,17 @@
 # the stock /bin/busybox lacks httpd. Keep /home lean - flash is ~5MB JFFS2.
 HK=/home/camlocal; CFG=/home/camcfg; LOG=/home/custom_init.log; BB="$HK/busybox"
 mkdir -p "$CFG"
-echo "ci v9 start up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
+echo "ci v10 start up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
 
 # 0) apply a persisted hostname (set from the console)
 [ -s "$CFG/hostname" ] && hostname "$(cat "$CFG/hostname")" 2>/dev/null
+
+# 0b) timezone (UK/GMT-BST by default). Affects date, logs and the NTP step so the
+# system clock reads local time. NOTE: the p2pcam OSD time overlay is a separate
+# setting in the camera app, not this; this only covers the Linux side.
+[ -s "$CFG/TZ" ] || printf 'GMT0BST,M3.5.0/1,M10.5.0\n' > "$CFG/TZ"
+TZ="$(cat "$CFG/TZ" 2>/dev/null)"; export TZ
+cp -f "$CFG/TZ" /etc/TZ 2>/dev/null
 
 # 1) persistent root login first
 for f in passwd shadow group hosts; do [ -f "$HK/etc/$f" ] && mount --bind "$HK/etc/$f" "/etc/$f" 2>/dev/null; done
@@ -39,9 +46,20 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
   n=0; while [ ! -e /sys/class/net/wlan0 ] && [ $n -lt 40 ]; do sleep 1; n=$((n+1)); done
   iwconfig wlan0 power off 2>/dev/null
   echo 0 > /sys/module/8188fu/parameters/rtw_power_mgnt 2>/dev/null
+  # NTP: the camera has no RTC (boots at 1970) and no native/BB-stock ntp client,
+  # so BB provides ntpd. Use camcfg/ntp if set, else the default gateway - which is
+  # reachable both at home (192.168.40.1) and on the van (10.110.40.1). Retry until
+  # the clock is sane, because WiFi may not be up yet at +20s.
   ( sleep 20
-    NTP=$(cat "$CFG/ntp" 2>/dev/null); [ -z "$NTP" ] && NTP=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}')
-    [ -n "$NTP" ] && ntpd -q -n -p "$NTP" 2>/dev/null; hwclock -w 2>/dev/null ) &
+    i=0
+    while [ $i -lt 20 ]; do
+      NTP=$(cat "$CFG/ntp" 2>/dev/null)
+      [ -z "$NTP" ] && NTP=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}')
+      [ -n "$NTP" ] && [ -x "$BB" ] && "$BB" ntpd -q -n -p "$NTP" >/dev/null 2>&1
+      Y=$("$BB" date -u +%Y 2>/dev/null)
+      [ "${Y:-0}" -ge 2020 ] 2>/dev/null && { echo "ntp ok $("$BB" date) via ${NTP}" >> $LOG 2>&1; break; }
+      i=$((i+1)); sleep 15
+    done ) &
   # Only fall back to AP after ~3 min of CONTINUOUS no-IP, and only if enabled.
   bad=0
   while true; do
@@ -58,5 +76,5 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
     sleep 5
   done
 ) &
-echo "ci v9 done up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
+echo "ci v10 done up=$(cat /proc/uptime 2>/dev/null)" >> $LOG 2>&1
 exit 0

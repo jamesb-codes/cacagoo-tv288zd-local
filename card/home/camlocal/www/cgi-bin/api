@@ -31,8 +31,11 @@ case "$ACT" in
    else MSG="No SSID given."; fi ;;
  setntp)
    N=$(urldec "$(field ntp)"); printf '%s' "$N" > "$CFG/ntp"; sync
-   [ -n "$N" ] && ntpd -q -n -p "$N" 2>/dev/null && hwclock -w 2>/dev/null
-   MSG="NTP server set to '${N:-gateway}'." ;;
+   # Blank = use the default gateway (works at home and on the van). ntpd is a
+   # BB applet (camera has no native one), so it must be called via $BB.
+   T="$N"; [ -z "$T" ] && T=$(route -n 2>/dev/null | awk '$1=="0.0.0.0"{print $2; exit}')
+   [ -n "$T" ] && [ -x "$BB" ] && "$BB" ntpd -q -n -p "$T" >/dev/null 2>&1
+   MSG="NTP set to '${N:-gateway ($T)}'; clock now $("$BB" date 2>/dev/null)." ;;
  setwebpass)
    U=$(urldec "$(field user)"); W=$(urldec "$(field pass)"); [ -z "$U" ] && U=admin
    if [ -n "$W" ]; then printf '/:%s:%s\n' "$U" "$W" > "$CFG/httpd.conf"; : > "$CFG/webui_changed"; sync
