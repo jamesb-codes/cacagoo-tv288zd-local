@@ -5,7 +5,11 @@ mkdir -p "$CFG" 2>/dev/null
 urldec(){ printf '%b' "$(printf '%s' "$1" | sed 's/+/ /g; s/%/\\x/g')"; }
 field(){ printf '%s' "&$BODY" | sed -n "s/.*&$1=\([^&]*\).*/\1/p"; }
 h(){ printf '%s' "$1" | sed 's/&/\&amp;/g; s/</\&lt;/g; s/>/\&gt;/g'; }
-getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | sed -n 1p; }
+# NOTE: hwcfg.ini (and friends) are CRLF, so a naive read returns "1\r", and
+# "1\r" != "1" - that made every feature checkbox render UNCHECKED regardless of
+# the real state, so saving the Camera-features form silently wrote 0 to all of
+# them (this is what disabled ONVIF/PTZ on a camera). Strip control chars here.
+getcfg(){ sed -n "s/^[[:space:]]*$2[[:space:]]*=[[:space:]]*//p" "$1" 2>/dev/null | sed -n 1p | sed 's/[[:cntrl:]]//g; s/[[:space:]]*$//'; }
 apply_ota(){ # $1 = .tar.gz path; validate for real, then extract into /
   [ "$(wc -c <"$1" 2>/dev/null)" -gt 100 ] || return 1    # reject empty/partial (tar tzf passes on empty!)
   "$BB" tar tzf "$1" 2>/dev/null | grep -q . || return 1   # must list >=1 entry
@@ -51,12 +55,17 @@ case "$ACT" in
      else MSG="Could not hash password."; fi
    else MSG="No SSH password given."; fi ;;
  setfeat)
-   HW=/home/hwcfg.ini
+   # With getcfg now CR-safe, the checkboxes above reflect the true current state,
+   # so an unchanged submit preserves each flag; only an explicit untick turns one
+   # off. Report exactly what changed so a disable is never silent.
+   HW=/home/hwcfg.ini; CH=""
    for k in support_ptz support_onvif show_osd_time autotrackingoff; do
-     v=$(field "$k"); [ -z "$v" ] && v=0
-     sed -i "/^$k /d; /^$k=/d" "$HW"; echo "$k = $v" >> "$HW"
+     v=$(field "$k" | sed 's/[[:cntrl:]]//g'); [ "$v" = 1 ] || v=0
+     old=$(getcfg "$HW" "$k")
+     sed -i "/^[[:space:]]*$k[[:space:]]*=/d" "$HW"; echo "$k = $v" >> "$HW"
+     [ "$old" != "$v" ] && CH="$CH $k:$old->$v"
    done
-   sync; MSG="Camera features updated. Rebooting to apply..."; (sleep 2; reboot) & ;;
+   sync; MSG="Camera features saved (changed:${CH:- none}). Rebooting to apply..."; (sleep 2; reboot) & ;;
  reboot)
    MSG="Rebooting now..."; (sleep 2; sync; reboot) & ;;
  ptz)
