@@ -48,7 +48,10 @@ case "$ACT" in
  setsshpass)
    W=$(urldec "$(field pass)")
    if [ -n "$W" ]; then
-     HASH=$(printf '%s' "$W" | "$BB" cryptpw -m sha512 2>/dev/null || printf '%s' "$W" | "$BB" cryptpw 2>/dev/null)
+     # uClibc 0.9.33.2 login() can only verify DES / md5 ($1$) hashes, NOT
+     # sha512 ($6$) - a $6$ hash here makes telnet/ssh reject every password.
+     # So hash with md5; fall back to the BusyBox default only if -m md5 is absent.
+     HASH=$(printf '%s' "$W" | "$BB" cryptpw -m md5 2>/dev/null || printf '%s' "$W" | "$BB" cryptpw 2>/dev/null)
      if [ -n "$HASH" ]; then printf 'root:%s:10933:0:99999:7:::\n' "$HASH" > "$CFG/shadow"
        grep -v '^root:' /etc/shadow >> "$CFG/shadow" 2>/dev/null
        mount --bind "$CFG/shadow" /etc/shadow 2>/dev/null; sync; MSG="SSH/telnet root password changed."
