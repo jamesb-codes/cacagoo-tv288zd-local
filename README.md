@@ -21,12 +21,18 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
 - **Blocks the cloud** (`icloseli` / `arcsoft` null-routed in `/etc/hosts`).
 - **Web console** on `:8080` (BusyBox `httpd`, HTTP basic auth): device details
   (IP, RTSP, ONVIF, telnet), live WiFi signal + PTZ control pad, and config for
-  WiFi, hostname, NTP, camera feature toggles (PTZ / ONVIF / OSD / auto-track),
-  MQTT, the web and root passwords, plus OTA update (upload a `.tar.gz` or paste
-  base64) and reboot.
-- **MQTT → Home Assistant** (optional): publishes WiFi signal, level, uptime and IP
-  as Home Assistant auto-discovered sensors, using only BusyBox `nc` — no extra
-  binary. Configure it from the console; see `camcfg.example/mqtt`.
+  WiFi, hostname, NTP, camera feature toggles (PTZ / ONVIF / OSD / auto-track /
+  **rotate image 180°** for an upside-down / ceiling mount), MQTT, the web and root
+  passwords, plus OTA update (upload a `.tar.gz` or paste base64) and reboot.
+- **MQTT → Home Assistant** (optional): publishes WiFi signal, level, uptime, IP
+  and the feature states as Home Assistant auto-discovered entities, using only
+  BusyBox `nc` — no extra binary. With **control** enabled (`MQTT_CONTROL=1`) a
+  second pure-shell client (`mqtt-sub.sh`) subscribes to the HA command topics, so
+  ONVIF / PTZ / OSD / auto-tracking / image-flip appear as **switches** you can
+  toggle from Home Assistant; toggling one writes the flag and reboots the camera
+  to apply it (idempotent — a toggle that matches the current value is a no-op, so
+  it can never cause a reboot loop). Configure it from the console; see
+  `camcfg.example/mqtt`.
 - **Voice → beep**: the spoken voice pack is rebuilt to the `di.wav` beep, so the
   camera beeps on connect instead of talking.
 - **Secure fallback AP + captive portal** (`fallback-ap.sh`): only if WiFi is lost
@@ -40,7 +46,8 @@ camera's writable `/home` (JFFS2) and are launched each boot by the stock
 /home/custom_init.sh          # boot hook (this repo)
 /home/camlocal/busybox        # trimmed BusyBox: httpd/cryptpw/base64/tar/nc/dnsd (built here)
 /home/camlocal/fallback-ap.sh # fallback AP + captive portal
-/home/camlocal/mqtt.sh        # MQTT -> Home Assistant publisher
+/home/camlocal/mqtt.sh        # MQTT -> Home Assistant publisher (status + feature states)
+/home/camlocal/mqtt-sub.sh    # MQTT subscriber -> HA can toggle settings (MQTT_CONTROL=1)
 /home/camlocal/www/           # web console (index.html + cgi-bin/api)
 /home/camlocal/etc/{hosts,passwd,shadow,group}   # cloud-block + root login
 /home/camcfg/                 # runtime config (see camcfg.example/)

@@ -65,6 +65,17 @@ case "$ACT" in
      sed -i "/^[[:space:]]*$k[[:space:]]*=/d" "$HW"; echo "$k = $v" >> "$HW"
      [ "$old" != "$v" ] && CH="$CH $k:$old->$v"
    done
+   # Image 180-degree rotation lives in the p2pcam config (config.cfg), not
+   # hwcfg.ini, and uses "key=value" (no spaces). 1 = rotated (for an upside-down
+   # / ceiling mount), 0 = normal. p2pcam only reads it at startup, so like the
+   # flags above it takes effect on the reboot below.
+   CFGF=/home/config.cfg
+   rv=$(field cameraratote | sed 's/[[:cntrl:]]//g'); [ "$rv" = 1 ] || rv=0
+   rold=$(getcfg "$CFGF" cameraratote)
+   if [ "$rold" != "$rv" ]; then
+     sed -i "/^[[:space:]]*cameraratote[[:space:]]*=/d" "$CFGF"; echo "cameraratote=$rv" >> "$CFGF"
+     CH="$CH cameraratote:$rold->$rv"
+   fi
    sync; MSG="Camera features saved (changed:${CH:- none}). Rebooting to apply..."; (sleep 2; reboot) & ;;
  reboot)
    MSG="Rebooting now..."; (sleep 2; sync; reboot) & ;;
@@ -90,13 +101,17 @@ case "$ACT" in
    else MSG="No valid hostname given (use letters, digits, hyphen)."; fi ;;
  setmqtt)
    MH=$(urldec "$(field host)"); MPT=$(urldec "$(field port)"); MU=$(urldec "$(field user)")
-   MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable)
-   [ -z "$MPT" ] && MPT=1883; [ -z "$MIV" ] && MIV=30; [ "$MEN" = 1 ] || MEN=0
-   { echo "MQTT_ENABLE=$MEN"; echo "MQTT_HOST=$MH"; echo "MQTT_PORT=$MPT"
+   MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable); MCT=$(field control)
+   [ -z "$MPT" ] && MPT=1883; [ -z "$MIV" ] && MIV=30; [ "$MEN" = 1 ] || MEN=0; [ "$MCT" = 1 ] || MCT=0
+   { echo "MQTT_ENABLE=$MEN"; echo "MQTT_CONTROL=$MCT"; echo "MQTT_HOST=$MH"; echo "MQTT_PORT=$MPT"
      echo "MQTT_USER=$MU"; echo "MQTT_PASS=$MPW"; echo "MQTT_INTERVAL=$MIV"; } > "$CFG/mqtt"; sync
    [ -f /tmp/mqtt.pid ] && kill "$(cat /tmp/mqtt.pid)" 2>/dev/null; rm -f /tmp/mqtt.pid
-   [ "$MEN" = 1 ] && [ -x "$HK/mqtt.sh" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
-   MSG="MQTT $([ "$MEN" = 1 ] && echo "enabled -> $MH:$MPT (Home Assistant discovery)" || echo disabled)." ;;
+   [ -f /tmp/mqtt-sub.pid ] && kill "$(cat /tmp/mqtt-sub.pid)" 2>/dev/null; rm -f /tmp/mqtt-sub.pid
+   if [ "$MEN" = 1 ]; then
+     [ -x "$HK/mqtt.sh" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
+     [ "$MCT" = 1 ] && [ -x "$HK/mqtt-sub.sh" ] && { sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 & }
+     MSG="MQTT enabled -> $MH:$MPT (HA discovery$([ "$MCT" = 1 ] && echo '; control ON'))."
+   else MSG="MQTT disabled."; fi ;;
 esac
 IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
 HOST=$(cat /proc/sys/kernel/hostname 2>/dev/null)
@@ -110,9 +125,11 @@ NTP=$(cat "$CFG/ntp" 2>/dev/null)
 WIFI_CFG=$(getcfg /home/cls.conf ssid)
 HW=/home/hwcfg.ini
 f_ptz=$(getcfg $HW support_ptz); f_onvif=$(getcfg $HW support_onvif); f_osd=$(getcfg $HW show_osd_time); f_track=$(getcfg $HW autotrackingoff)
+f_rotate=$(getcfg /home/config.cfg cameraratote)
 m_en=$(sed -n 's/^MQTT_ENABLE=//p' "$CFG/mqtt" 2>/dev/null); m_host=$(sed -n 's/^MQTT_HOST=//p' "$CFG/mqtt" 2>/dev/null)
 m_port=$(sed -n 's/^MQTT_PORT=//p' "$CFG/mqtt" 2>/dev/null); m_user=$(sed -n 's/^MQTT_USER=//p' "$CFG/mqtt" 2>/dev/null)
 m_iv=$(sed -n 's/^MQTT_INTERVAL=//p' "$CFG/mqtt" 2>/dev/null); [ -z "$m_port" ] && m_port=1883; [ -z "$m_iv" ] && m_iv=30
+m_ct=$(sed -n 's/^MQTT_CONTROL=//p' "$CFG/mqtt" 2>/dev/null)
 ck(){ [ "$1" = 1 ] && echo checked; }
 FIRST=0; [ -f "$CFG/webui_changed" ] || FIRST=1
 cat <<EOF
@@ -165,20 +182,24 @@ Device hostname<input type=text name=hostname value="$(h "$HOST")" placeholder="
 NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
 <input type=submit value="Save"></form></div>
 <h3>Home Assistant (MQTT)</h3><div class=card><form method=post action="?action=setmqtt">
-<label><input type=checkbox name=enable value=1 $(ck "$m_en")> Publish status to MQTT (auto-discovered by Home Assistant)</label>
+<label><input type=checkbox name=enable value=1 $(ck "$m_en")> Publish status to MQTT (auto-discovered by Home Assistant)</label><br>
+<label><input type=checkbox name=control value=1 $(ck "$m_ct")> Let Home Assistant <b>change</b> settings (adds switches; each change reboots the camera)</label>
 Broker host<input type=text name=host value="$(h "$m_host")" placeholder="e.g. 192.168.1.10">
 Port<input type=text name=port value="$(h "$m_port")">
 Username <span class=muted>(optional)</span><input type=text name=user value="$(h "$m_user")">
 Password <span class=muted>(optional; leave blank to keep)</span><input type=password name=pass>
 Heartbeat seconds<input type=text name=interval value="$(h "$m_iv")">
 <input type=submit value="Save MQTT"></form>
-<p class=muted>Publishes WiFi signal, level, uptime and IP as sensors on a device named
-&ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).</p></div>
+<p class=muted>Publishes WiFi signal, level, uptime, IP and the feature states on a device
+named &ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).
+With control on, ONVIF / PTZ / OSD / auto-tracking / image-flip appear as switches in HA;
+toggling one writes the flag and reboots the camera to apply it.</p></div>
 <h3>Camera features</h3><div class=card><form method=post action="?action=setfeat">
 <label><input type=checkbox name=support_ptz value=1 $(ck "$f_ptz")> PTZ enabled</label><br>
 <label><input type=checkbox name=support_onvif value=1 $(ck "$f_onvif")> ONVIF enabled</label><br>
 <label><input type=checkbox name=show_osd_time value=1 $(ck "$f_osd")> Show time overlay (OSD)</label><br>
-<label><input type=checkbox name=autotrackingoff value=1 $(ck "$f_track")> Auto-tracking OFF</label><br><br>
+<label><input type=checkbox name=autotrackingoff value=1 $(ck "$f_track")> Auto-tracking OFF</label><br>
+<label><input type=checkbox name=cameraratote value=1 $(ck "$f_rotate")> Rotate image 180&deg; (upside-down / ceiling mount)</label><br><br>
 <input type=submit value="Save &amp; reboot"></form></div>
 <h3>Passwords</h3><div class=card>
 <form method=post action="?action=setwebpass"><b>Web console login</b>

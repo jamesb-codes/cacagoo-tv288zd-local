@@ -39,6 +39,9 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
 
 # 4b) MQTT status publisher -> Home Assistant discovery (opt-in: needs camcfg/mqtt)
 [ -x "$HK/mqtt.sh" ] && [ -f "$CFG/mqtt" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
+# 4c) MQTT command subscriber -> HA can toggle settings (opt-in again: MQTT_CONTROL=1
+# inside camcfg/mqtt; the script self-exits otherwise, so it's safe to launch here).
+[ -x "$HK/mqtt-sub.sh" ] && [ -f "$CFG/mqtt" ] && { sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 & }
 
 # 5) background: power-save belt, NTP, and a CONSERVATIVE no-network fallback AP
 (
