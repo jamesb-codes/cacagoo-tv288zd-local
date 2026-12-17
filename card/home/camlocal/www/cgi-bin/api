@@ -65,7 +65,10 @@ case "$ACT" in
    for k in support_ptz support_onvif show_osd_time autotrackingoff; do
      v=$(field "$k" | sed 's/[[:cntrl:]]//g'); [ "$v" = 1 ] || v=0
      old=$(getcfg "$HW" "$k")
-     sed -i "/^[[:space:]]*$k[[:space:]]*=/d" "$HW"; echo "$k = $v" >> "$HW"
+     # Rewrite via grep -v, not "sed -i + echo >>": hwcfg.ini may lack a trailing
+     # newline, and ">>" would then glue this key onto the previous line.
+     grep -vE "^[[:space:]]*$k[[:space:]]*=" "$HW" > "$HW.tmp" 2>/dev/null
+     echo "$k = $v" >> "$HW.tmp"; mv "$HW.tmp" "$HW"
      [ "$old" != "$v" ] && CH="$CH $k:$old->$v"
    done
    sync; MSG="Camera features saved (changed:${CH:- none}). Rebooting to apply..."; (sleep 2; reboot) & ;;
@@ -85,7 +88,7 @@ case "$ACT" in
  sethostname)
    NH=$(urldec "$(field hostname)")
    # keep it to a sane DNS label
-   NH=$(printf '%s' "$NH" | sed 's/[^A-Za-z0-9-]//g' | cut -c1-32)
+   NH=$(printf '%s' "$NH" | sed 's/[^A-Za-z0-9-]//g' | awk '{print substr($0,1,32)}')
    if [ -n "$NH" ]; then
      printf '%s\n' "$NH" > "$CFG/hostname"; hostname "$NH" 2>/dev/null
      printf '%s\n' "$NH" > /proc/sys/kernel/hostname 2>/dev/null; sync
@@ -93,13 +96,17 @@ case "$ACT" in
    else MSG="No valid hostname given (use letters, digits, hyphen)."; fi ;;
  setmqtt)
    MH=$(urldec "$(field host)"); MPT=$(urldec "$(field port)"); MU=$(urldec "$(field user)")
-   MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable)
-   [ -z "$MPT" ] && MPT=1883; [ -z "$MIV" ] && MIV=30; [ "$MEN" = 1 ] || MEN=0
-   { echo "MQTT_ENABLE=$MEN"; echo "MQTT_HOST=$MH"; echo "MQTT_PORT=$MPT"
+   MPW=$(urldec "$(field pass)"); MIV=$(urldec "$(field interval)"); MEN=$(field enable); MCT=$(field control)
+   [ -z "$MPT" ] && MPT=1883; [ -z "$MIV" ] && MIV=30; [ "$MEN" = 1 ] || MEN=0; [ "$MCT" = 1 ] || MCT=0
+   { echo "MQTT_ENABLE=$MEN"; echo "MQTT_CONTROL=$MCT"; echo "MQTT_HOST=$MH"; echo "MQTT_PORT=$MPT"
      echo "MQTT_USER=$MU"; echo "MQTT_PASS=$MPW"; echo "MQTT_INTERVAL=$MIV"; } > "$CFG/mqtt"; sync
    [ -f /tmp/mqtt.pid ] && kill "$(cat /tmp/mqtt.pid)" 2>/dev/null; rm -f /tmp/mqtt.pid
-   [ "$MEN" = 1 ] && [ -x "$HK/mqtt.sh" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
-   MSG="MQTT $([ "$MEN" = 1 ] && echo "enabled -> $MH:$MPT (Home Assistant discovery)" || echo disabled)." ;;
+   [ -f /tmp/mqtt-sub.pid ] && kill "$(cat /tmp/mqtt-sub.pid)" 2>/dev/null; rm -f /tmp/mqtt-sub.pid
+   if [ "$MEN" = 1 ]; then
+     [ -x "$HK/mqtt.sh" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
+     [ "$MCT" = 1 ] && [ -x "$HK/mqtt-sub.sh" ] && { sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 & }
+     MSG="MQTT enabled -> $MH:$MPT (HA discovery$([ "$MCT" = 1 ] && echo '; control ON'))."
+   else MSG="MQTT disabled."; fi ;;
 esac
 IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
 HOST=$(cat /proc/sys/kernel/hostname 2>/dev/null)
@@ -107,7 +114,7 @@ SSID=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*ESSID:"\([^"]*\)".*/\1/p')
 MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p')
 LQ=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Link Quality[=:]\([0-9]*\/[0-9]*\).*/\1/p')
 SL=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Signal level[=:]\([0-9]*\/*[0-9]*\).*/\1/p')
-UP=$(cut -d. -f1 /proc/uptime 2>/dev/null)
+UP=$(awk '{print int($1)}' /proc/uptime 2>/dev/null)
 SENSOR=$(sed -n 's/^\[isp_\([a-z0-9]*\)_day\].*/\1/p' /home/image.ini 2>/dev/null | sed -n 1p)
 NTP=$(cat "$CFG/ntp" 2>/dev/null)
 WIFI_CFG=$(getcfg /home/cls.conf ssid)
@@ -116,6 +123,7 @@ f_ptz=$(getcfg $HW support_ptz); f_onvif=$(getcfg $HW support_onvif); f_osd=$(ge
 m_en=$(sed -n 's/^MQTT_ENABLE=//p' "$CFG/mqtt" 2>/dev/null); m_host=$(sed -n 's/^MQTT_HOST=//p' "$CFG/mqtt" 2>/dev/null)
 m_port=$(sed -n 's/^MQTT_PORT=//p' "$CFG/mqtt" 2>/dev/null); m_user=$(sed -n 's/^MQTT_USER=//p' "$CFG/mqtt" 2>/dev/null)
 m_iv=$(sed -n 's/^MQTT_INTERVAL=//p' "$CFG/mqtt" 2>/dev/null); [ -z "$m_port" ] && m_port=1883; [ -z "$m_iv" ] && m_iv=30
+m_ct=$(sed -n 's/^MQTT_CONTROL=//p' "$CFG/mqtt" 2>/dev/null)
 ck(){ [ "$1" = 1 ] && echo checked; }
 FIRST=0; [ -f "$CFG/webui_changed" ] || FIRST=1
 cat <<EOF
@@ -134,7 +142,7 @@ code{background:#eef;padding:.1em .3em;border-radius:4px}.muted{color:#888;font-
 EOF
 [ -n "$MSG" ] && echo "<p class=msg>$(h "$MSG")</p>"
 [ "$FIRST" = 1 ] && echo "<p class=warn>Default web login (admin / admin) is still in use. Set a new web password below.</p>"
-QP=$(echo "$LQ" | cut -d/ -f1); QT=$(echo "$LQ" | cut -d/ -f2); PCT=0; [ -n "$QP" ] && [ -n "$QT" ] && [ "$QT" -gt 0 ] 2>/dev/null && PCT=$((QP*100/QT))
+QP=$(echo "$LQ" | awk -F/ '{print $1}'); QT=$(echo "$LQ" | awk -F/ '{print $2}'); PCT=0; [ -n "$QP" ] && [ -n "$QT" ] && [ "$QT" -gt 0 ] 2>/dev/null && PCT=$((QP*100/QT))
 cat <<EOF
 <h3>Device</h3><div class=card><table>
 <tr><td>Hostname</td><td><code>$(h "${HOST:-?}")</code></td></tr>
@@ -168,15 +176,18 @@ Device hostname<input type=text name=hostname value="$(h "$HOST")" placeholder="
 NTP server<input type=text name=ntp value="$(h "$NTP")" placeholder="(blank = use gateway)">
 <input type=submit value="Save"></form></div>
 <h3>Home Assistant (MQTT)</h3><div class=card><form method=post action="?action=setmqtt">
-<label><input type=checkbox name=enable value=1 $(ck "$m_en")> Publish status to MQTT (auto-discovered by Home Assistant)</label>
+<label><input type=checkbox name=enable value=1 $(ck "$m_en")> Publish status to MQTT (auto-discovered by Home Assistant)</label><br>
+<label><input type=checkbox name=control value=1 $(ck "$m_ct")> Let Home Assistant <b>change</b> settings (adds switches; each change reboots the camera)</label>
 Broker host<input type=text name=host value="$(h "$m_host")" placeholder="e.g. 192.168.1.10">
 Port<input type=text name=port value="$(h "$m_port")">
 Username <span class=muted>(optional)</span><input type=text name=user value="$(h "$m_user")">
 Password <span class=muted>(optional; leave blank to keep)</span><input type=password name=pass>
 Heartbeat seconds<input type=text name=interval value="$(h "$m_iv")">
 <input type=submit value="Save MQTT"></form>
-<p class=muted>Publishes WiFi signal, level, uptime and IP as sensors on a device named
-&ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).</p></div>
+<p class=muted>Publishes WiFi signal, level, uptime, IP and the feature states on a device
+named &ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).
+With control on, ONVIF / PTZ / OSD / auto-tracking appear as switches in HA;
+toggling one writes the flag and reboots the camera to apply it.</p></div>
 <h3>Camera features</h3><div class=card><form method=post action="?action=setfeat">
 <label><input type=checkbox name=support_ptz value=1 $(ck "$f_ptz")> PTZ enabled</label><br>
 <label><input type=checkbox name=support_onvif value=1 $(ck "$f_onvif")> ONVIF enabled</label><br>

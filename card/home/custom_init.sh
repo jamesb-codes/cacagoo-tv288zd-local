@@ -37,8 +37,9 @@ fi
 [ -s "$CFG/httpd.conf" ] || printf '/:admin:admin\n' > "$CFG/httpd.conf"
 if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www" -c "$CFG/httpd.conf" 2>/dev/null; fi
 
-# 4b) MQTT status publisher -> Home Assistant discovery (opt-in: needs camcfg/mqtt)
-[ -x "$HK/mqtt.sh" ] && [ -f "$CFG/mqtt" ] && { sh "$HK/mqtt.sh" >/dev/null 2>&1 & }
+# 4b) MQTT -> Home Assistant (status publisher + command subscriber) are started
+# in the background block below, AFTER wlan0 has an IP. Starting them this early,
+# before the network/MAC are up, left the publisher dead at boot.
 
 # 5) background: power-save belt, NTP, and a CONSERVATIVE no-network fallback AP
 (
@@ -46,6 +47,26 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
   n=0; while [ ! -e /sys/class/net/wlan0 ] && [ $n -lt 40 ]; do sleep 1; n=$((n+1)); done
   iwconfig wlan0 power off 2>/dev/null
   echo 0 > /sys/module/8188fu/parameters/rtw_power_mgnt 2>/dev/null
+  # MQTT -> Home Assistant: supervise after wlan0 has an IP. mqtt.sh runs reliably
+  # once the system is up but has been seen to die if started in the early-boot
+  # window, so respawn whichever of the publisher/subscriber is not alive (checked
+  # via their /tmp pidfiles). Both self-exit unless opted in via camcfg/mqtt
+  # (MQTT_ENABLE for the publisher, MQTT_CONTROL for the subscriber).
+  ( m=0; while [ $m -lt 45 ]; do
+      [ -n "$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')" ] && break
+      sleep 1; m=$((m+1))
+    done
+    [ -f "$CFG/mqtt" ] || exit 0
+    while :; do
+      if [ -f "$HK/mqtt.sh" ] && ! { [ -f /tmp/mqtt.pid ] && kill -0 "$(cat /tmp/mqtt.pid 2>/dev/null)" 2>/dev/null; }; then
+        sh "$HK/mqtt.sh" >/dev/null 2>&1 &
+      fi
+      if [ -f "$HK/mqtt-sub.sh" ] && ! { [ -f /tmp/mqtt-sub.pid ] && kill -0 "$(cat /tmp/mqtt-sub.pid 2>/dev/null)" 2>/dev/null; }; then
+        sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 &
+      fi
+      sleep 30
+    done
+  ) &
   # NTP: the camera has no RTC (boots at 1970) and no native/BB-stock ntp client,
   # so BB provides ntpd. Use camcfg/ntp if set, else the default gateway - which is
   # reachable both at home (192.168.40.1) and on the van (10.110.40.1). Retry until
