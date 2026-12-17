@@ -58,10 +58,10 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
     done
     [ -f "$CFG/mqtt" ] || exit 0
     while :; do
-      if [ -x "$HK/mqtt.sh" ] && ! { [ -f /tmp/mqtt.pid ] && kill -0 "$(cat /tmp/mqtt.pid 2>/dev/null)" 2>/dev/null; }; then
+      if [ -f "$HK/mqtt.sh" ] && ! { [ -f /tmp/mqtt.pid ] && kill -0 "$(cat /tmp/mqtt.pid 2>/dev/null)" 2>/dev/null; }; then
         sh "$HK/mqtt.sh" >/dev/null 2>&1 &
       fi
-      if [ -x "$HK/mqtt-sub.sh" ] && ! { [ -f /tmp/mqtt-sub.pid ] && kill -0 "$(cat /tmp/mqtt-sub.pid 2>/dev/null)" 2>/dev/null; }; then
+      if [ -f "$HK/mqtt-sub.sh" ] && ! { [ -f /tmp/mqtt-sub.pid ] && kill -0 "$(cat /tmp/mqtt-sub.pid 2>/dev/null)" 2>/dev/null; }; then
         sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 &
       fi
       sleep 30
