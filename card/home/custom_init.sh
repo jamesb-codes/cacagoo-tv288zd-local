@@ -47,17 +47,25 @@ if [ -x "$BB" ]; then killall httpd 2>/dev/null; "$BB" httpd -p 8080 -h "$HK/www
   n=0; while [ ! -e /sys/class/net/wlan0 ] && [ $n -lt 40 ]; do sleep 1; n=$((n+1)); done
   iwconfig wlan0 power off 2>/dev/null
   echo 0 > /sys/module/8188fu/parameters/rtw_power_mgnt 2>/dev/null
-  # MQTT -> Home Assistant: start once wlan0 has an IP, so mqtt.sh reads the real
-  # MAC and reaches the broker. Both self-exit unless opted in via camcfg/mqtt
+  # MQTT -> Home Assistant: supervise after wlan0 has an IP. mqtt.sh runs reliably
+  # once the system is up but has been seen to die if started in the early-boot
+  # window, so respawn whichever of the publisher/subscriber is not alive (checked
+  # via their /tmp pidfiles). Both self-exit unless opted in via camcfg/mqtt
   # (MQTT_ENABLE for the publisher, MQTT_CONTROL for the subscriber).
   ( m=0; while [ $m -lt 45 ]; do
       [ -n "$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')" ] && break
       sleep 1; m=$((m+1))
     done
-    if [ -f "$CFG/mqtt" ]; then
-      [ -x "$HK/mqtt.sh" ] && sh "$HK/mqtt.sh" >/dev/null 2>&1 &
-      [ -x "$HK/mqtt-sub.sh" ] && sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 &
-    fi
+    [ -f "$CFG/mqtt" ] || exit 0
+    while :; do
+      if [ -x "$HK/mqtt.sh" ] && ! { [ -f /tmp/mqtt.pid ] && kill -0 "$(cat /tmp/mqtt.pid 2>/dev/null)" 2>/dev/null; }; then
+        sh "$HK/mqtt.sh" >/dev/null 2>&1 &
+      fi
+      if [ -x "$HK/mqtt-sub.sh" ] && ! { [ -f /tmp/mqtt-sub.pid ] && kill -0 "$(cat /tmp/mqtt-sub.pid 2>/dev/null)" 2>/dev/null; }; then
+        sh "$HK/mqtt-sub.sh" >/dev/null 2>&1 &
+      fi
+      sleep 30
+    done
   ) &
   # NTP: the camera has no RTC (boots at 1970) and no native/BB-stock ntp client,
   # so BB provides ntpd. Use camcfg/ntp if set, else the default gateway - which is
