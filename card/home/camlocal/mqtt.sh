@@ -17,8 +17,8 @@ MH=${MQTT_HOST}; MP=${MQTT_PORT:-1883}; IV=${MQTT_INTERVAL:-30}
 echo $$ > /tmp/mqtt.pid                 # so the console can stop/restart us
 trap 'rm -f /tmp/mqtt.pid' EXIT INT TERM
 
-MAC=$(cat /sys/class/net/wlan0/address 2>/dev/null | tr -d ':')
-[ -n "$MAC" ] || MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p' | tr -d ':')
+MAC=$(cat /sys/class/net/wlan0/address 2>/dev/null | sed 's/://g')
+[ -n "$MAC" ] || MAC=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*HWaddr \([0-9A-Fa-f:]*\).*/\1/p' | sed 's/://g')
 NODE="cacagoo_$MAC"
 AVAIL="$NODE/availability"
 STATE="$NODE/state"
