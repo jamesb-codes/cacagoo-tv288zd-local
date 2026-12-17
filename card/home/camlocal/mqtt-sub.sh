@@ -54,7 +54,6 @@ apply(){
     ptz)   f=support_ptz;     file=/home/hwcfg.ini;  sep=" = ";;
     osd)   f=show_osd_time;   file=/home/hwcfg.ini;  sep=" = ";;
     track) f=autotrackingoff; file=/home/hwcfg.ini;  sep=" = "; want=$((1-want));;  # HA "Auto-tracking" ON = autotrackingoff 0
-    flip)  f=cameraratote;    file=/home/config.cfg; sep="=";;
     *) logger -t mqtt-sub "ignore unknown key '$key'"; return;;
   esac
   cur=$(getcfg "$file" "$f"); [ "$cur" = 1 ] || cur=0

@@ -65,17 +65,6 @@ case "$ACT" in
      sed -i "/^[[:space:]]*$k[[:space:]]*=/d" "$HW"; echo "$k = $v" >> "$HW"
      [ "$old" != "$v" ] && CH="$CH $k:$old->$v"
    done
-   # Image 180-degree rotation lives in the p2pcam config (config.cfg), not
-   # hwcfg.ini, and uses "key=value" (no spaces). 1 = rotated (for an upside-down
-   # / ceiling mount), 0 = normal. p2pcam only reads it at startup, so like the
-   # flags above it takes effect on the reboot below.
-   CFGF=/home/config.cfg
-   rv=$(field cameraratote | sed 's/[[:cntrl:]]//g'); [ "$rv" = 1 ] || rv=0
-   rold=$(getcfg "$CFGF" cameraratote)
-   if [ "$rold" != "$rv" ]; then
-     sed -i "/^[[:space:]]*cameraratote[[:space:]]*=/d" "$CFGF"; echo "cameraratote=$rv" >> "$CFGF"
-     CH="$CH cameraratote:$rold->$rv"
-   fi
    sync; MSG="Camera features saved (changed:${CH:- none}). Rebooting to apply..."; (sleep 2; reboot) & ;;
  reboot)
    MSG="Rebooting now..."; (sleep 2; sync; reboot) & ;;
@@ -125,7 +114,6 @@ NTP=$(cat "$CFG/ntp" 2>/dev/null)
 WIFI_CFG=$(getcfg /home/cls.conf ssid)
 HW=/home/hwcfg.ini
 f_ptz=$(getcfg $HW support_ptz); f_onvif=$(getcfg $HW support_onvif); f_osd=$(getcfg $HW show_osd_time); f_track=$(getcfg $HW autotrackingoff)
-f_rotate=$(getcfg /home/config.cfg cameraratote)
 m_en=$(sed -n 's/^MQTT_ENABLE=//p' "$CFG/mqtt" 2>/dev/null); m_host=$(sed -n 's/^MQTT_HOST=//p' "$CFG/mqtt" 2>/dev/null)
 m_port=$(sed -n 's/^MQTT_PORT=//p' "$CFG/mqtt" 2>/dev/null); m_user=$(sed -n 's/^MQTT_USER=//p' "$CFG/mqtt" 2>/dev/null)
 m_iv=$(sed -n 's/^MQTT_INTERVAL=//p' "$CFG/mqtt" 2>/dev/null); [ -z "$m_port" ] && m_port=1883; [ -z "$m_iv" ] && m_iv=30
@@ -192,14 +180,13 @@ Heartbeat seconds<input type=text name=interval value="$(h "$m_iv")">
 <input type=submit value="Save MQTT"></form>
 <p class=muted>Publishes WiFi signal, level, uptime, IP and the feature states on a device
 named &ldquo;Cacagoo TV-288ZD&rdquo;. No extra software on the camera (uses BusyBox <code>nc</code>).
-With control on, ONVIF / PTZ / OSD / auto-tracking / image-flip appear as switches in HA;
+With control on, ONVIF / PTZ / OSD / auto-tracking appear as switches in HA;
 toggling one writes the flag and reboots the camera to apply it.</p></div>
 <h3>Camera features</h3><div class=card><form method=post action="?action=setfeat">
 <label><input type=checkbox name=support_ptz value=1 $(ck "$f_ptz")> PTZ enabled</label><br>
 <label><input type=checkbox name=support_onvif value=1 $(ck "$f_onvif")> ONVIF enabled</label><br>
 <label><input type=checkbox name=show_osd_time value=1 $(ck "$f_osd")> Show time overlay (OSD)</label><br>
-<label><input type=checkbox name=autotrackingoff value=1 $(ck "$f_track")> Auto-tracking OFF</label><br>
-<label><input type=checkbox name=cameraratote value=1 $(ck "$f_rotate")> Rotate image 180&deg; (upside-down / ceiling mount)</label><br><br>
+<label><input type=checkbox name=autotrackingoff value=1 $(ck "$f_track")> Auto-tracking OFF</label><br><br>
 <input type=submit value="Save &amp; reboot"></form></div>
 <h3>Passwords</h3><div class=card>
 <form method=post action="?action=setwebpass"><b>Web console login</b>

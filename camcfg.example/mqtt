@@ -5,7 +5,7 @@
 # (BusyBox nc, no extra bins).
 #
 # MQTT_CONTROL=1 additionally runs mqtt-sub.sh, which subscribes to the HA command
-# topics so ONVIF / PTZ / OSD / auto-tracking / image-flip show up as *switches*
+# topics so ONVIF / PTZ / OSD / auto-tracking show up as *switches*
 # (not read-only sensors). Toggling one writes the flag and reboots the camera to
 # apply it. Leave 0 for status-only (read-only) publishing.
 MQTT_ENABLE=0

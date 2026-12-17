@@ -94,7 +94,6 @@ discofeat(){
   discofeat ptz   "PTZ"               "mdi:axis-arrow"
   discofeat osd   "Time overlay (OSD)" "mdi:clock-digital-outline"
   discofeat track "Auto-tracking"     "mdi:crosshairs-gps"
-  discofeat flip  "Image rotated 180" "mdi:flip-vertical"
 } | mqtt_session
 
 while :; do
@@ -109,8 +108,7 @@ while :; do
   g_ptz=$(getcfg $HW support_ptz);     [ "$g_ptz" = 1 ] || g_ptz=0
   g_osd=$(getcfg $HW show_osd_time);   [ "$g_osd" = 1 ] || g_osd=0
   g_toff=$(getcfg $HW autotrackingoff); g_track=1; [ "$g_toff" = 1 ] && g_track=0   # HA shows tracking ENABLED
-  g_flip=$(getcfg /home/config.cfg cameraratote); [ "$g_flip" = 1 ] || g_flip=0
-  JSON="{\"signal\":$SIG,\"rssi\":$RSSI,\"uptime\":$UP,\"ip\":\"$IP\",\"onvif\":$g_onvif,\"ptz\":$g_ptz,\"osd\":$g_osd,\"track\":$g_track,\"flip\":$g_flip}"
+  JSON="{\"signal\":$SIG,\"rssi\":$RSSI,\"uptime\":$UP,\"ip\":\"$IP\",\"onvif\":$g_onvif,\"ptz\":$g_ptz,\"osd\":$g_osd,\"track\":$g_track}"
   { printf '0\t%s\t%s\n' "$AVAIL" "online"
     printf '0\t%s\t%s\n' "$STATE" "$JSON"; } | mqtt_session
   sleep "$IV"
