@@ -99,10 +99,10 @@ discofeat(){
 while :; do
   IP=$(ifconfig wlan0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p')
   LQ=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Link Quality[=:]\([0-9]*\)\/\([0-9]*\).*/\1 \2/p')
-  QP=$(echo "$LQ" | cut -d' ' -f1); QT=$(echo "$LQ" | cut -d' ' -f2)
+  QP=$(echo "$LQ" | awk '{print $1}'); QT=$(echo "$LQ" | awk '{print $2}')   # cut isn't on this camera
   SIG=0; [ -n "$QP" ] && [ -n "$QT" ] && [ "$QT" -gt 0 ] 2>/dev/null && SIG=$((QP*100/QT))
   RSSI=$(iwconfig wlan0 2>/dev/null | sed -n 's/.*Signal level[=:]\(-*[0-9]*\).*/\1/p'); [ -n "$RSSI" ] || RSSI=0
-  UP=$(cut -d. -f1 /proc/uptime 2>/dev/null); [ -n "$UP" ] || UP=0
+  UP=$(awk '{print int($1)}' /proc/uptime 2>/dev/null); [ -n "$UP" ] || UP=0
   HW=/home/hwcfg.ini
   g_onvif=$(getcfg $HW support_onvif); [ "$g_onvif" = 1 ] || g_onvif=0
   g_ptz=$(getcfg $HW support_ptz);     [ "$g_ptz" = 1 ] || g_ptz=0

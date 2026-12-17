@@ -58,7 +58,10 @@ apply(){
   esac
   cur=$(getcfg "$file" "$f"); [ "$cur" = 1 ] || cur=0
   if [ "$want" = "$cur" ]; then logger -t mqtt-sub "$key already $want - no-op"; return; fi
-  sed -i "/^[[:space:]]*$f[[:space:]]*=/d" "$file"; printf '%s%s%s\n' "$f" "$sep" "$want" >> "$file"; sync
+  # Rewrite via grep -v (not sed -i + echo >>): if the file has no trailing newline,
+  # ">>" would glue the new key onto the previous one. grep output always ends in \n.
+  grep -vE "^[[:space:]]*$f[[:space:]]*=" "$file" > "$file.tmp" 2>/dev/null
+  printf '%s%s%s\n' "$f" "$sep" "$want" >> "$file.tmp"; mv "$file.tmp" "$file"; sync
   logger -t mqtt-sub "$key: $f $cur->$want - rebooting to apply"
   (sleep 2; reboot) &
 }
